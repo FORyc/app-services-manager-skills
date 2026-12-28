@@ -33,8 +33,8 @@ async function initialize(root, script = init) {
     { env: { ...process.env, ASM_HOST: 'codex' } });
   return JSON.parse(stdout);
 }
-async function command(root, action, id) {
-  const { stdout } = await exec(process.execPath, [path.join(root, skill, 'scripts/asm.mjs'), action, id],
+async function command(root, action, ...ids) {
+  const { stdout } = await exec(process.execPath, [path.join(root, skill, 'scripts/asm.mjs'), action, ...ids],
     { cwd: os.tmpdir(), timeout: 60000 });
   return JSON.parse(stdout);
 }
@@ -77,10 +77,13 @@ test('两个工作树通过 npm 中文脚本启动同名服务，重复与并发
   assert.notEqual(pids[0], pids[1]);
   fs.unlinkSync(path.join(first, manifest));
   fs.unlinkSync(path.join(first, 'ui/package.json'));
+  assert.deepEqual(await command(first, 'status', id), { id, status: 'running' });
   const stops = await Promise.all([command(first, 'stop', id), command(first, 'stop', id)]);
   assert.deepEqual(stops.map(r => r.status).sort(), ['not_running', 'stopped']);
   await eventually(() => !alive(pids[0]));
   assert.ok(alive(pids[1]));
+  assert.equal((await command(first, 'status', id)).status, 'not_running');
+  assert.equal((await command(second, 'status', id)).status, 'running');
   assert.equal((await command(second, 'stop', id)).status, 'stopped');
   await eventually(() => !alive(pids[1]));
 });
@@ -97,6 +100,9 @@ test('POSIX 陈旧记录指向其他活跃进程组时拒绝启停，原进程�
   try {
     assert.equal((await command(root, 'stop', 'web')).status, 'not_running');
     fs.writeFileSync(file, JSON.stringify({ pid: foreign.pid, token: randomUUID() }), { flag: 'wx', mode: 0o600 });
+    const before = fs.readFileSync(file);
+    await assert.rejects(command(root, 'status', 'web'), e => e.code === 1 && JSON.parse(e.stdout).status === 'unknown');
+    assert.deepEqual(fs.readFileSync(file), before);
     for (const action of ['stop', 'start']) {
       await assert.rejects(command(root, action, 'web'), e => /原进程组仍存在/.test(e.stderr));
       assert.ok(alive(foreign.pid));
@@ -231,4 +237,154 @@ test('从 ba7934a 公开初始化器生成并升级 CRLF 项目，保留说明�
   assert.ok(read(root, skill + '/SKILL.md').includes('stop "服务键"'));
   assert.equal((await command(root, 'resolve', 'chosen')).jvmArgs[0], '-Dname=本地 测试');
   assert.equal((await initialize(root)).status, 'unchanged');
+});
+
+test('批量按顺序去重并隔离失败，全查只读清单索引', async t => {
+  const root = fixture(t, 'web');
+  put(root, 'package.json', { name: 'web', scripts: { dev: 'node app.cjs' } });
+  put(root, 'app.cjs', "setInterval(()=>{if(require('fs').existsSync('quit'))process.exit()},50)");
+  await initialize(root);
+  const data = readJson(root, manifest);
+  data.services.absent = { ...data.services.web, modulePath: 'missing' };
+  put(root, manifest, data);
+  const time = fs.statSync(path.join(root, manifest)).mtimeMs;
+  const idle = [{ id: 'absent', status: 'not_running' }, { id: 'web', status: 'not_running' }];
+  assert.deepEqual(await command(root, 'status'), idle);
+  assert.deepEqual(await command(root, 'status'), idle);
+  assert.equal(fs.statSync(path.join(root, manifest)).mtimeMs, time);
+  for (const action of ['start', 'stop']) await assert.rejects(command(root, action), e => e.code === 1);
+  await assert.rejects(command(root, 'start', 'absent', 'web', 'absent'), e => {
+    assert.equal(e.code, 1);
+    const [bad, ok] = JSON.parse(e.stdout);
+    assert.equal(bad.id, 'absent');
+    assert.equal(bad.status, 'error');
+    assert.ok(bad.reason);
+    assert.deepEqual(ok, { id: 'web', status: 'started' });
+    return true;
+  });
+  assert.deepEqual(await command(root, 'start', 'web', 'web'), [{ id: 'web', status: 'already_running' }]);
+  assert.deepEqual(await command(root, 'stop', 'absent', 'web', 'absent'), [idle[0], { id: 'web', status: 'stopped' }]);
+  await command(root, 'start', 'web');
+  data.services.second = data.services.web;
+  put(root, manifest, data);
+  try {
+    assert.deepEqual(await command(root, 'start', 'second', 'web', 'second'), [
+      { id: 'second', status: 'started' }, { id: 'web', status: 'already_running' },
+    ]);
+    assert.deepEqual(await command(root, 'stop', 'web', 'second'), [
+      { id: 'web', status: 'stopped' }, { id: 'second', status: 'stopped' },
+    ]);
+  } finally { await command(root, 'stop', 'second'); }
+  delete data.services.second;
+  await command(root, 'start', 'web');
+  data.services.absent = null;
+  put(root, manifest, data);
+  fs.unlinkSync(path.join(root, 'package.json'));
+  assert.deepEqual(await command(root, 'status'), [idle[0], { id: 'web', status: 'running' }]);
+  put(root, 'quit', '');
+  for (let i = 0; i < 20; i++) {
+    try { if ((await command(root, 'status', 'web')).status === 'not_running') return; }
+    catch (error) { assert.equal(JSON.parse(error.stdout).status, 'unknown'); }
+    await sleep(250);
+  }
+  assert.fail('自然退出未被观察到');
+});
+
+test('升级 957789f 仍可查询并停止旧实例，全查保留不确定项', async t => {
+  const root = fixture(t, 'web');
+  const base = '957789f';
+  const files = spawnSync('git', ['ls-tree', '-r', '--name-only', base, 'app-services-init'], { cwd: repo, encoding: 'utf8' });
+  if (files.status !== 0) return t.skip('需要 957789f 历史');
+  const old = fixture(t);
+  for (const item of files.stdout.trimEnd().split(/\r?\n/)) {
+    put(old, item, execFileSync('git', ['show', base + ':' + item], { cwd: repo, encoding: 'utf8' }));
+  }
+  put(root, 'package.json', { name: 'web', scripts: { dev: 'node app.cjs' } });
+  put(root, 'app.cjs', "require('fs').writeFileSync('pid',String(process.pid));setInterval(()=>{},1000)");
+  await initialize(root, path.join(old, 'app-services-init/scripts/init.mjs'));
+  await command(root, 'start', 'web');
+  assert.equal((await initialize(root)).status, 'updated');
+  assert.equal((await initialize(root)).status, 'unchanged');
+  const data = readJson(root, manifest);
+  data.services.zz = data.services.web;
+  put(root, manifest, data);
+  if (win) {
+    await assert.rejects(command(root, 'status'), e => {
+      const [oldItem, next] = JSON.parse(e.stdout);
+      return e.code === 1 && oldItem.status === 'unknown' && /旧实例.*下次主动/.test(oldItem.reason) && next.status === 'not_running';
+    });
+  } else assert.equal((await command(root, 'status', 'web')).status, 'running');
+  assert.ok(alive(Number(read(root, 'pid'))));
+  assert.equal((await command(root, 'stop', 'web')).status, 'stopped');
+  await eventually(() => !alive(Number(read(root, 'pid'))));
+});
+
+test('Windows 全查 16 个停止实例只启动一次 PowerShell', { skip: !win && '需要 Windows' }, async t => {
+  const root = fixture(t);
+  put(root, 'package.json', { name: 'web', scripts: { dev: 'node app.cjs' } });
+  await initialize(root);
+  const data = readJson(root, manifest);
+  const ids = Array.from({ length: 16 }, (_, i) => 'web-' + String(i).padStart(2, '0'));
+  data.services = Object.fromEntries(ids.map(id => [id, data.services.web]));
+  put(root, manifest, data);
+  const probe = fixture(t);
+  put(probe, 'count.cjs', [
+    "const cp = require('node:child_process'), spawn = cp.spawn;",
+    "cp.spawn = function(file, ...args) {",
+    "  if (require('node:path').basename(file).toLowerCase() === 'powershell.exe') require('node:fs').appendFileSync(__dirname + '/calls', '1');",
+    "  return spawn.call(this, file, ...args);",
+    "};",
+    "require('node:module').syncBuiltinESMExports();",
+  ].join('\n'));
+  const start = Date.now();
+  const { stdout } = await exec(process.execPath, ['--require', path.join(probe, 'count.cjs'), path.join(root, skill, 'scripts/asm.mjs'), 'status']);
+  assert.deepEqual(JSON.parse(stdout), ids.map(id => ({ id, status: 'not_running' })));
+  assert.equal(read(probe, 'calls'), '1');
+  t.diagnostic('16 项完整 CLI 查询耗时 ' + (Date.now() - start) + ' 毫秒');
+  fs.unlinkSync(path.join(root, skill, 'scripts/windows-job.cs'));
+  await assert.rejects(command(root, 'status', ids[0]), error => {
+    const result = JSON.parse(error.stdout);
+    return error.code === 1 && result.status === 'unknown' && /运行新版初始化器补齐助手/.test(result.reason);
+  });
+  assert.equal((await initialize(root)).status, 'updated');
+  assert.deepEqual(await command(root, 'status', 'web'), { id: 'web', status: 'not_running' });
+
+});
+
+test('批量启动隔离无关坏 POM，保留 IDEA 同主类消歧', { skip: !hasJdk && '需要 JDK' }, async t => {
+  const root = fixture(t);
+  const mod = 'services/catalog';
+  const src = mod + '/src/main/java/demo/Api.java';
+  const pom = '<project><artifactId>catalog</artifactId></project>';
+  put(root, mod + '/pom.xml', pom);
+  put(root, src, javaSource);
+  put(root, '.run/catalog.xml', '<component><configuration type="Application" name="catalog"><module name="catalog"/>' +
+    '<option name="MAIN_CLASS_NAME" value="demo.Api"/><option name="VM_PARAMETERS" value="-Dsample=catalog"/></configuration></component>');
+  put(root, 'worker/package.json', { name: 'worker', scripts: { dev: 'node app.cjs' } });
+  put(root, 'worker/app.cjs', "require('fs').writeFileSync('pid',String(process.pid));setInterval(()=>{},1000)");
+  await initialize(root);
+  const classes = path.join(root, mod, 'target/classes');
+  fs.mkdirSync(classes, { recursive: true });
+  execFileSync(javac, ['-encoding', 'UTF-8', '-d', classes, path.join(root, src)]);
+  execFileSync(jar, ['cfe', path.join(root, mod, 'target/catalog.jar'), 'demo.Api', '-C', classes, '.']);
+  put(root, 'services/bad/pom.xml', '<not-a-project/>');
+  const data = readJson(root, manifest);
+  data.services['bad-java'] = { type: 'spring-boot', modulePath: 'services/bad', entry: { kind: 'boot-module', buildFile: 'pom.xml' } };
+  put(root, manifest, data);
+  await assert.rejects(initialize(root), e => e.code === 1);
+  try {
+    await assert.rejects(command(root, 'start', 'bad-java', 'catalog', 'worker'), e => {
+      const [bad, catalog, worker] = JSON.parse(e.stdout);
+      assert.match(bad.reason, /services\/bad\/pom\.xml/);
+      assert.deepEqual(catalog, { id: 'catalog', status: 'started' });
+      assert.deepEqual(worker, { id: 'worker', status: 'started' });
+      return e.code === 1;
+    });
+    assert.ok(alive(Number(read(root, mod + '/observed').split(/\r?\n/)[0])));
+    await eventually(() => fs.existsSync(path.join(root, 'worker/pid')));
+    assert.ok(alive(Number(read(root, 'worker/pid'))));
+  } finally { await command(root, 'stop', 'catalog', 'worker'); }
+  put(root, 'other/catalog/pom.xml', pom);
+  put(root, 'other/catalog/src/main/java/demo/Api.java', javaSource);
+  await assert.rejects(command(root, 'resolve', 'catalog'), e => /已失效/.test(e.stderr));
 });

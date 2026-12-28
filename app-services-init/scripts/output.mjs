@@ -12,22 +12,33 @@ export const lf = text => text.replaceAll('\r\n', '\n');
 const hash = text => createHash('sha256').update(lf(text)).digest('hex');
 
 // 已交付生成物的 LF 摘要，只允许原版配套文件自动升级。
-const previous = new Map([
+const previous = [
   ['scripts/project.mjs', '978ba06920ec0020aa630a09d6fbba033351f9ed260e01ebcfdef615ea5a5fb3'],
   ['scripts/discover.mjs', 'd4f93cc29d51d96cecd2ca42f18b2bbc7001bc0e6349fc3675a555d8ad273a0d'],
   ['scripts/windows-job.cs', 'c6d7ba2a4d74ba004c2e4bf05951d5949ba64f464d67c9ac234d63b084313e16'],
-]);
-export const canUpgrade = (name, content) => previous.has(name) && previous.get(name) === hash(content);
+  ['scripts/project.mjs', 'd4e5c626728a73c3a846e0663eac90f0b6078056b2b411e5e8bda241a669287a'],
+  ['scripts/discover.mjs', '4a1e3397f3e2b98a56b2ef055cf85d2b37f7e45d35bdf6a5c2211be9302f53cd'],
+  ['scripts/lifecycle.mjs', '4ce097787394ddd7c702d125ff1a16c6719107b1dfd907db494ad1b3afa148d8'],
+  ['scripts/posix.mjs', '3cee3c9e438e912b02305df6cbf06241fc5deca80416b9629ca6b03cefd577e1'],
+  ['scripts/windows-job.cs', '88072076fd63a4fdef63bd91db9a702a88275b2350ef5762f98e852a59bc44f4'],
+  ['scripts/windows.mjs', '3d017ed7644d3a144641c8c7ad48280639b34929cba8bdf894c20508dac4b500'],
+];
+export const canUpgrade = (name, content) => {
+  const digest = hash(content);
+  return previous.some(([file, known]) => file === name && digest === known);
+};
 
 function section(skill, services) {
   const command = "node '" + skill.replaceAll("'", "'\\''") + "/scripts/asm.mjs'";
   const types = new Set(Object.values(services).map(s => s.type));
   const lines = ['# 本项目服务', '', '在仓库根目录列出服务，或按服务键解析、启动和停止。将“服务键”替换为列表中的名称。', '',
-    '~~~sh', command + ' list', command + ' resolve "服务键"', command + ' start "服务键"', command + ' stop "服务键"', '~~~', ''];
+    '~~~sh', command + ' list', command + ' status', command + ' status "服务键"', command + ' resolve "服务键"', command + ' start "服务键"', command + ' stop "服务键"', '~~~', ''];
   if (types.has('spring-boot')) lines.push('Spring Boot 解析构建模块或共享 IDEA 配置。services.json 的 jvmArgs 逐项追加到源参数之后。',
     'Java 需要已构建且主类匹配的可执行 JAR；Maven 构建前先确认项目没有运行中的 Java 服务。');
   if (types.has('node')) lines.push('Node.js 从当前包解析脚本正文及包管理器。');
-  lines.push('启停按工作树和服务键隔离。started 表示启动进程度过观察期，业务就绪需另行确认。',
+  lines.push('status 单查不依赖清单，全查按清单服务键排序。running 仅表示受管实例存活。unknown 带原因，退出码为 1。',
+    'start 和 stop 至少指定一项，可连续给出多个服务键。按首次出现顺序执行，某项失败仍返回完整数组，退出码为 1。',
+    '启停按工作树和服务键隔离。started 表示启动进程度过观察期，业务就绪需另行确认。',
     'stop 可在清单或入口失效后停止受管进程树。解析结果可能包含本机参数。');
   const body = lines.join('\n') + '\n';
   return marker + hash(body) + ' -->\n' + body + end;

@@ -2,10 +2,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fork } from 'node:child_process';
 import { selectJar } from './jar.mjs';
-import { posixControl } from './posix.mjs';
+import { windowsStatuses } from './windows.mjs';
+import { posixControl, posixStatus } from './posix.mjs';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { Diagnostic, inside, join, requireValue, stat } from './files.mjs';
+import { Diagnostic, inside, join, label, requireValue, stat } from './files.mjs';
 
 function executable(name, extensions) {
   for (const dir of (process.env.PATH ?? '').split(path.delimiter)) {
@@ -101,11 +102,45 @@ function startWorker(request) {
   });
 }
 
-export async function control(root, action, id, service) {
-  const realRoot = fs.realpathSync.native(path.resolve(root));
+function requestFor(realRoot, action, id) {
   const key = createHash('sha256').update(realRoot + '\0' + id).digest('hex');
-  const request = { action, key, exe: '', args: [], envNames: [], envValues: [],
+  return { action, key, exe: '', args: [], envNames: [], envValues: [],
     helper: fileURLToPath(new URL('./windows-job.cs', import.meta.url)) };
+}
+
+function unknown(error) {
+  let reason = '本机状态查询失败，请检查实例记录及控制端点。';
+  if (error instanceof Diagnostic) reason = error.message;
+  else if (['EACCES', 'EPERM'].includes(error.code)) reason = '当前用户无权读取实例凭据或访问控制端点。';
+  return { status: 'unknown', reason };
+}
+
+export async function serviceStatuses(root, ids) {
+  const rows = ids.map(id => label(id) ? { id } : { id, status: 'unknown', reason: '服务键格式无效。' });
+  const pending = rows.filter(row => !row.status);
+  if (!pending.length) return rows;
+  try {
+    const realRoot = fs.realpathSync.native(path.resolve(root));
+    const requests = pending.map(row => requestFor(realRoot, 'status', row.id));
+    if (process.platform === 'win32') {
+      const results = await windowsStatuses({ ...requests[0], keys: requests.map(r => r.key) });
+      pending.forEach((row, index) => Object.assign(row, results[index]));
+    } else {
+      for (const [index, row] of pending.entries()) {
+        try { row.status = await posixStatus(requests[index]); }
+        catch (error) { Object.assign(row, unknown(error)); }
+      }
+    }
+  } catch (error) {
+    for (const row of pending) Object.assign(row, unknown(error));
+  }
+  return rows;
+}
+
+export async function control(root, action, id, service) {
+  requireValue(action === 'start' || action === 'stop', '未知的启停操作。');
+  const realRoot = fs.realpathSync.native(path.resolve(root));
+  const request = requestFor(realRoot, action, id);
   if (action === 'start') Object.assign(request, launch(realRoot, service));
   const status = process.platform === 'win32' ? await startWorker(request) : await posixControl(request, startWorker);
   return { id, status };

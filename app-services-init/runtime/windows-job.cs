@@ -10,7 +10,7 @@ using System.Text;
 using System.Threading;
 using Microsoft.Win32.SafeHandles;
 
-// 由 Windows PowerShell 在本机编译。每个活跃实例持有自己的匿名 Job 句柄。
+// 由 Windows PowerShell 在本机编译。每个活跃实例持有自己的受管 Job 句柄。
 public static class AppServiceJob {
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     struct Startup {
@@ -128,11 +128,58 @@ public static class AppServiceJob {
         return word.Append('\\', 2 * slashes).Append('"').ToString();
     }
 
+    static string Channel(SecurityIdentifier sid, string prefix, string state) {
+        var bytes = new byte[16];
+        using (var proof = MemoryMappedFile.OpenExisting(state, MemoryMappedFileRights.Read | MemoryMappedFileRights.ReadPermissions)) {
+            if (!sid.Equals(proof.GetAccessControl().GetOwner(typeof(SecurityIdentifier)))) throw new Exception("ownership");
+            using (var view = proof.CreateViewAccessor(0, 16, MemoryMappedFileAccess.Read)) view.ReadArray(0, bytes, 0, 16);
+        }
+        var token = new Guid(bytes);
+        if (token == Guid.Empty) throw new Exception("busy");
+        return prefix + "." + token.ToString("N");
+    }
+
+    [DllImport(Kernel, CharSet=CharSet.Unicode, SetLastError=true)]
+    static extern IntPtr OpenJobObject(uint access, bool inherit, string name);
+
+    public static string Query(string key) {
+        var sid = WindowsIdentity.GetCurrent().User;
+        string instance = "AppServicesSkills." + sid.Value + "." + key;
+        string prefix = @"Global\" + instance;
+        string state = @"Local\" + instance + ".proof";
+        EventWaitHandle owner;
+        if (!EventWaitHandle.TryOpenExisting(prefix + ".owner", EventWaitHandleRights.Synchronize, out owner)) {
+            Mutex gate;
+            if (Mutex.TryOpenExisting(prefix + ".gate", MutexRights.Synchronize, out gate)) {
+                gate.Dispose();
+                throw new Exception("busy");
+            }
+            try {
+                using (MemoryMappedFile.OpenExisting(state, MemoryMappedFileRights.Read)) throw new Exception("ownership");
+            } catch (FileNotFoundException) { return "not_running"; }
+        }
+        using (owner) {
+            string channel = Channel(sid, prefix, state);
+            using (var stop = EventWaitHandle.OpenExisting(channel + ".stop", EventWaitHandleRights.Synchronize))
+            using (var done = EventWaitHandle.OpenExisting(channel + ".done", EventWaitHandleRights.Synchronize)) {
+                if (stop.WaitOne(0) || done.WaitOne(0)) throw new Exception("busy");
+                var job = OpenJobObject(4, false, channel + ".job"); // JOB_OBJECT_QUERY
+                if (job == IntPtr.Zero && Marshal.GetLastWin32Error() == 2) throw new Exception("legacy");
+                Check(job != IntPtr.Zero);
+                try {
+                    if (!owner.WaitOne(0) || Active(job) == 0 || stop.WaitOne(0) || done.WaitOne(0)) throw new Exception("busy");
+                    return "running";
+                } finally { CloseHandle(job); }
+            }
+        }
+    }
+
     public static void Run(string action, string key, string exe, string line, string cwd, string[] names, string[] values) {
         var sid = WindowsIdentity.GetCurrent().User;
         string instance = "AppServicesSkills." + sid.Value + "." + key;
         string prefix = @"Global\" + instance;
         string state = @"Local\" + instance + ".proof";
+        if (action != "start" && action != "stop") throw new ArgumentException();
         using (var gate = new Mutex(false, prefix + ".gate")) {
             bool held = true;
             try {
@@ -141,12 +188,7 @@ public static class AppServiceJob {
                 bool fresh;
                 using (var owner = new EventWaitHandle(false, EventResetMode.ManualReset, prefix + ".owner", out fresh)) {
                     if (!fresh) {
-                        var bytes = new byte[16];
-                        using (var proof = MemoryMappedFile.OpenExisting(state, MemoryMappedFileRights.Read | MemoryMappedFileRights.ReadPermissions)) {
-                            if (!sid.Equals(proof.GetAccessControl().GetOwner(typeof(SecurityIdentifier)))) throw new Exception("ownership");
-                            using (var view = proof.CreateViewAccessor(0, 16, MemoryMappedFileAccess.Read)) view.ReadArray(0, bytes, 0, 16);
-                        }
-                        string channel = prefix + "." + new Guid(bytes).ToString("N");
+                        string channel = Channel(sid, prefix, state);
                         using (var stop = EventWaitHandle.OpenExisting(channel + ".stop"))
                         using (var done = EventWaitHandle.OpenExisting(channel + ".done")) {
                             if (action == "start") { Reply("already_running"); return; }
@@ -167,10 +209,10 @@ public static class AppServiceJob {
                         MemoryMappedFileOptions.None, security, HandleInheritability.None))
                     using (var stop = new EventWaitHandle(false, EventResetMode.ManualReset, current + ".stop"))
                     using (var done = new EventWaitHandle(false, EventResetMode.ManualReset, current + ".done")) {
-                        using (var view = proof.CreateViewAccessor()) view.WriteArray(0, token.ToByteArray(), 0, 16);
-                        var job = CreateJobObject(IntPtr.Zero, null);
+                        var job = CreateJobObject(IntPtr.Zero, current + ".job");
                         Check(job != IntPtr.Zero);
                         try {
+                            using (var view = proof.CreateViewAccessor()) view.WriteArray(0, token.ToByteArray(), 0, 16);
                             for (int i = 0; i < names.Length; i++) Environment.SetEnvironmentVariable(names[i], values[i]);
                             var proc = Launch(job, exe, line, cwd);
                             using (var exited = new EventWaitHandle(false, EventResetMode.ManualReset)) {
@@ -181,10 +223,13 @@ public static class AppServiceJob {
                                     Finish(job, proc.pid, false);
                                     throw new Exception("exit_" + code);
                                 }
+                                owner.Set();
                                 Reply("started");
                                 gate.ReleaseMutex();
                                 held = false;
                                 int signal = WaitHandle.WaitAny(new WaitHandle[] { stop, exited });
+                                stop.Set();
+                                owner.Reset();
                                 Finish(job, proc.pid, signal == 0 && !exited.WaitOne(0));
                             }
                         } finally { CloseHandle(job); }

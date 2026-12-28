@@ -3,7 +3,7 @@ import net from 'node:net';
 import { execFileSync, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { Diagnostic, requireValue } from './files.mjs';
+import { Diagnostic, parseJson, requireValue } from './files.mjs';
 
 function groupAlive(pid) {
   try { process.kill(-pid, 0); }
@@ -47,13 +47,43 @@ function contact(socket, state, action) {
   });
 }
 
-export async function posixControl(request, startWorker) {
+function instancePaths(request, create) {
   const dir = '/tmp/app-services-skills-' + process.getuid();
-  fs.mkdirSync(dir, { mode: 0o700, recursive: true });
-  const info = fs.lstatSync(dir);
+  if (create) fs.mkdirSync(dir, { mode: 0o700, recursive: true });
+  const info = fs.lstatSync(dir, { throwIfNoEntry: false });
+  if (!info) return;
   requireValue(info.isDirectory() && info.uid === process.getuid() && (info.mode & 0o077) === 0, '本机控制目录必须由当前用户独占。');
   const base = dir + '/' + request.key.slice(0, 48);
-  const socket = base + '.sock', file = base + '.json', lock = base + '.lock';
+  return { socket: base + '.sock', file: base + '.json', lock: base + '.lock' };
+}
+
+export async function posixStatus(request) {
+  const paths = instancePaths(request, false);
+  if (!paths) return 'not_running';
+  const { file, socket, lock } = paths;
+  const stat = name => fs.lstatSync(name, { throwIfNoEntry: false });
+  requireValue(!stat(lock), '启停操作进行中。');
+  const info = stat(file);
+  if (!info) {
+    requireValue(!stat(socket) && !stat(lock), '受管端点缺少凭据。');
+    return 'not_running';
+  }
+  requireValue(info.isFile(), '实例记录无效。');
+  const endpoint = stat(socket);
+  requireValue(!endpoint || endpoint.isSocket(), '本机控制路径类型不匹配。');
+  const state = parseJson(fs.readFileSync(file, 'utf8'), '本机实例记录');
+  requireValue(Number.isSafeInteger(state?.pid) && state.pid > 1 && typeof state.token === 'string' && state.token, '实例记录无效。');
+  // 旧组长的 start 消息仅确认已有实例，创建进程由另一条本机入口负责。
+  const connected = await contact(socket, state, 'start');
+  requireValue(!stat(lock) && JSON.parse(fs.readFileSync(file, 'utf8')).token === state.token, '实例发生变化。');
+  if (connected) return 'running';
+  requireValue(!groupAlive(state.pid), '无法验证原进程组归属。');
+  return 'not_running';
+}
+
+export async function posixControl(request, startWorker) {
+  requireValue(['start', 'stop'].includes(request.action), '未知的启停操作。');
+  const { socket, file, lock } = instancePaths(request, true);
   for (let i = 0; ; i++) {
     try { fs.mkdirSync(lock, { mode: 0o700 }); break; } catch (e) {
       if (e.code !== 'EEXIST') throw e;

@@ -67,10 +67,9 @@ function mainClasses(root, dir) {
   return [...result].sort();
 }
 
-export function bootModule(root, dir) {
+export function bootModule(root, dir, classes) {
   const entries = [];
   let id;
-  let classes;
   for (const buildFile of builds) {
     const file = join(dir, buildFile);
     const source = read(root, file);
@@ -109,6 +108,19 @@ function ideaModules(config, modules) {
   const name = config.module?.replace(/\.main$/, '');
   return possible.filter(m => name && [m.id, path.posix.basename(m.modulePath), m.modulePath.replaceAll('/', '.')].some(
     alias => alias && (name === alias || name.endsWith('.' + alias))));
+}
+
+function candidatesForIdea(root, omit, modulePath, mainClass) {
+  const modules = [];
+  walk(root, '.', (dir, children) => {
+    if (!children.some(child => builds.includes(child.name))) return;
+    if (dir === modulePath) modules.push(bootModule(root, dir));
+    else {
+      const classes = mainClasses(root, dir);
+      if (classes.includes(mainClass)) modules.push(bootModule(root, dir, classes));
+    }
+  }, omit);
+  return modules;
 }
 
 function nodePackage(root, dir) {
@@ -223,7 +235,7 @@ function manager(root, dir) {
   }
 }
 
-export function resolveService(root, service, groups, action) {
+export function resolveService(root, service, groups, action, omit) {
   const { type, modulePath, entry } = service;
   const stale = () => { throw new Diagnostic('服务引用已失效，请刷新清单：' + modulePath, 'needs_input'); };
   if (type === 'node') {
@@ -231,12 +243,12 @@ export function resolveService(root, service, groups, action) {
     if (!Object.hasOwn(scripts, entry.script) || !runnable(scripts[entry.script])) stale();
     return { type, modulePath, entry, packageManager: manager(root, modulePath), command: scripts[entry.script] };
   }
-  const mod = groups.find(g => g.type === type && g.modulePath === modulePath);
-  if (!mod) stale();
   let mainClass;
   let sourceArgs = [];
   let launchSettings;
   if (entry.kind === 'boot-module') {
+    const mod = groups.find(g => g.type === type && g.modulePath === modulePath);
+    if (!mod) stale();
     const candidates = mod.entries.filter(e => e.buildFile === entry.buildFile &&
       (!entry.mainClass || entry.mainClass === e.mainClass));
     if (candidates.length !== 1) stale();
@@ -246,8 +258,9 @@ export function resolveService(root, service, groups, action) {
     const configs = configurations(root, entry.file).filter(c => c.name === entry.name);
     if (configs.length !== 1) stale();
     const [config] = configs;
-    const matching = ideaModules(config, groups.filter(g => g.type === type));
-    if (matching.length !== 1 || matching[0] !== mod) stale();
+    const modules = groups ? groups.filter(g => g.type === type) : candidatesForIdea(root, omit, modulePath, config.mainClass);
+    const matching = ideaModules(config, modules);
+    if (matching.length !== 1 || matching[0].modulePath !== modulePath) stale();
     mainClass = config.mainClass;
     sourceArgs = vmArguments(config.vm);
     const profiles = config.opts.get('ACTIVE_PROFILES');
