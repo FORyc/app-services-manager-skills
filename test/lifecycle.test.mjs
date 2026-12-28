@@ -1,0 +1,229 @@
+import assert from 'node:assert/strict';
+import { execFile, execFileSync, spawn, spawnSync } from 'node:child_process';
+import { createHash, randomUUID } from 'node:crypto';
+import { once } from 'node:events';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { test } from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+
+const exec = promisify(execFile);
+const repo = fileURLToPath(new URL('../', import.meta.url));
+const init = path.join(repo, 'app-services-init/scripts/init.mjs');
+const skill = '.agents/skills/app-services';
+const manifest = skill + '/services.json';
+const win = process.platform === 'win32';
+const homeTool = name => process.env.JAVA_HOME ? path.join(process.env.JAVA_HOME, 'bin', name + (win ? '.exe' : '')) : name;
+const javac = homeTool('javac'), jar = homeTool('jar');
+const javaVersion = spawnSync(homeTool('java'), ['-version'], { encoding: 'utf8' }).stderr ?? '';
+const hasJdk = spawnSync(javac, ['-version']).status === 0;
+const modern = hasJdk && !/version "1\.8/.test(javaVersion);
+const put = (root, name, text) => {
+  const file = path.join(root, name);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, typeof text === 'string' ? text : JSON.stringify(text));
+};
+const read = (root, name) => fs.readFileSync(path.join(root, name), 'utf8');
+const readJson = (root, name) => JSON.parse(read(root, name));
+async function initialize(root, script = init) {
+  const { stdout } = await exec(process.execPath, [script, JSON.stringify({ projectRoot: root, skillDir: '.agents/skills' })],
+    { env: { ...process.env, ASM_HOST: 'codex' } });
+  return JSON.parse(stdout);
+}
+async function command(root, action, id) {
+  const { stdout } = await exec(process.execPath, [path.join(root, skill, 'scripts/asm.mjs'), action, id],
+    { cwd: os.tmpdir(), timeout: 60000 });
+  return JSON.parse(stdout);
+}
+function fixture(t, id) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'asm run-'));
+  t.after(async () => {
+    if (id && fs.existsSync(path.join(root, skill, 'scripts/asm.mjs'))) await command(root, 'stop', id);
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+  return root;
+}
+async function eventually(check) {
+  for (let i = 0; i < 80; i++) {
+    if (check()) return;
+    await sleep(100);
+  }
+  assert.ok(check(), '未观察到预期的进程状态');
+}
+function alive(pid) {
+  try {
+    process.kill(pid, 0);
+    if (process.platform === 'linux') return !/\) Z /.test(fs.readFileSync('/proc/' + pid + '/stat', 'utf8'));
+    return true;
+  } catch (e) { if (e.code === 'ESRCH' || e.code === 'ENOENT') return false; throw e; }
+}
+
+test('两个工作树通过 npm 中文脚本启动同名服务，重复与并发启停均隔离', async t => {
+  const id = 'web', first = fixture(t, id), second = fixture(t, id);
+  for (const root of [first, second]) {
+    put(root, 'ui/package.json', { name: id, scripts: { 'dev:本地 测试': 'node app.cjs' } });
+    put(root, 'ui/app.cjs', "require('fs').appendFileSync('pids',process.pid+'\\n');setInterval(()=>{},1000)");
+    assert.equal((await initialize(root)).status, 'created');
+  }
+  const attempts = await Promise.all([command(first, 'start', id), command(first, 'start', id), command(second, 'start', id)]);
+  assert.deepEqual(attempts.slice(0, 2).map(r => r.status).sort(), ['already_running', 'started']);
+  assert.equal(attempts[2].status, 'started');
+  for (const root of [first, second]) await eventually(() => fs.existsSync(path.join(root, 'ui/pids')));
+  const pids = [first, second].map(root => Number(read(root, 'ui/pids').trim()));
+  assert.ok(pids.every(pid => Number.isInteger(pid) && pid > 1 && alive(pid)));
+  assert.notEqual(pids[0], pids[1]);
+  fs.unlinkSync(path.join(first, manifest));
+  fs.unlinkSync(path.join(first, 'ui/package.json'));
+  const stops = await Promise.all([command(first, 'stop', id), command(first, 'stop', id)]);
+  assert.deepEqual(stops.map(r => r.status).sort(), ['not_running', 'stopped']);
+  await eventually(() => !alive(pids[0]));
+  assert.ok(alive(pids[1]));
+  assert.equal((await command(second, 'stop', id)).status, 'stopped');
+  await eventually(() => !alive(pids[1]));
+});
+
+test('POSIX 陈旧记录指向其他活跃进程组时拒绝启停，原进程继续运行', { skip: win && '需要 Linux 或 macOS' }, async t => {
+  const root = fixture(t);
+  put(root, 'package.json', { name: 'web', scripts: { dev: 'node app.cjs' } });
+  await initialize(root);
+  const foreign = spawn(process.execPath, ['-e', 'setInterval(()=>{},1000)'], { detached: true, stdio: 'ignore' });
+  const exit = once(foreign, 'exit');
+  const key = createHash('sha256').update(fs.realpathSync.native(root) + '\0web').digest('hex').slice(0, 48);
+  const folder = '/tmp/app-services-skills-' + process.getuid();
+  const file = path.join(folder, key + '.json');
+  try {
+    assert.equal((await command(root, 'stop', 'web')).status, 'not_running');
+    fs.writeFileSync(file, JSON.stringify({ pid: foreign.pid, token: randomUUID() }), { flag: 'wx', mode: 0o600 });
+    for (const action of ['stop', 'start']) {
+      await assert.rejects(command(root, action, 'web'), e => /原进程组仍存在/.test(e.stderr));
+      assert.ok(alive(foreign.pid));
+    }
+  } finally {
+    foreign.kill();
+    await exit;
+    fs.rmSync(file, { force: true });
+  }
+});
+
+test('快速退出返回失败，随后可重试', async t => {
+  const root = fixture(t, 'web');
+  put(root, 'package.json', { name: 'web', scripts: { dev: 'node -e "process.exit(23)"' } });
+  await initialize(root);
+  await assert.rejects(command(root, 'start', 'web'), e => /观察期内退出/.test(e.stderr));
+  put(root, 'package.json', { name: 'web', scripts: { dev: 'node app.cjs' } });
+  put(root, 'app.cjs', 'setInterval(()=>{},1000)');
+  // POSIX 组长为退出中的后代留出正常停止时间。
+  await command(root, 'stop', 'web');
+  assert.equal((await command(root, 'start', 'web')).status, 'started');
+});
+
+const javaSource = 'package demo;\n' + String.raw`
+import java.lang.management.*;
+import java.nio.file.*;
+import java.nio.charset.*;
+import java.util.*;
+@SpringBootApplication
+public class Api {
+  public static void main(String[] args) throws Exception {
+    List<String> report = new ArrayList<String>();
+    report.add(ManagementFactory.getRuntimeMXBean().getName().split("@")[0]);
+    report.add(System.getProperty("sample"));
+    report.addAll(ManagementFactory.getRuntimeMXBean().getInputArguments());
+    report.addAll(Arrays.asList(args));
+    if (System.getenv("ASM_SAMPLE") != null) report.add(System.getenv("ASM_SAMPLE"));
+    Files.write(Paths.get("observed.tmp"), report, StandardCharsets.UTF_8);
+    Files.move(Paths.get("observed.tmp"), Paths.get("observed"));
+    Thread.sleep(180000);
+  }
+}
+@interface SpringBootApplication {}
+`;
+for (const kind of ['Maven', 'Gradle', 'IDEA']) {
+  test(kind + ' 真实应用 JVM 验证参数边界与退出', { skip: !hasJdk && '需要 JDK' }, async t => {
+    const root = fixture(t, 'api');
+    const src = 'api/src/main/java/demo/Api.java';
+    put(root, src, javaSource);
+    const gradle = kind === 'Gradle';
+    if (gradle) put(root, 'api/build.gradle', "bootRun { jvmArgs '-Dsample=source value' }\n");
+    else put(root, 'api/pom.xml', '<project><artifactId>api</artifactId><build><plugins><plugin><artifactId>spring-boot-maven-plugin</artifactId>' +
+      '<configuration><jvmArguments>-Dsample="source value"</jvmArguments></configuration></plugin></plugins></build></project>');
+    if (kind === 'IDEA') put(root, '.run/api.xml', '<component><configuration type="SpringBootApplicationConfigurationType" name="Api">' +
+      '<option name="SPRING_BOOT_MAIN_CLASS" value="demo.Api"/><option name="VM_PARAMETERS" value="-Dsample=&quot;source value&quot;"/>' +
+      '<option name="WORKING_DIRECTORY" value="$PROJECT_DIR$"/><option name="PROGRAM_PARAMETERS" value="&quot;程序 参数&quot;"/>' +
+      '<envs><env name="ASM_SAMPLE" value="共享环境"/></envs></configuration></component>');
+    assert.equal((await initialize(root)).status, 'created');
+    const data = readJson(root, manifest);
+    const extra = ['-Dsample=中文 空格', '-Dquote=a"b', '-Dsample=重复 值', '-Dsample=重复 值'];
+    if (modern) extra.push('--add-opens', 'java.base/java.lang=ALL-UNNAMED');
+    data.services.api.jvmArgs = extra;
+    put(root, manifest, data);
+    await assert.rejects(command(root, 'start', 'api'), e => /可执行 JAR/.test(e.stderr));
+    const classes = path.join(root, 'classes');
+    fs.mkdirSync(classes);
+    execFileSync(javac, ['-encoding', 'UTF-8', '-d', classes, path.join(root, src)]);
+    const artifacts = 'api/' + (gradle ? 'build/libs' : 'target');
+    const file = path.join(root, artifacts, 'app.jar');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    execFileSync(jar, ['cfe', file, 'demo.Api', '-C', classes, '.']);
+    execFileSync(jar, ['cfe', path.join(root, artifacts, 'unrelated.jar'), 'demo.Other', '-C', classes, '.']);
+    if (kind === 'Maven') {
+      const copy = path.join(root, artifacts, 'old.jar');
+      fs.copyFileSync(file, copy);
+      await assert.rejects(command(root, 'start', 'api'), e => /多个可执行 JAR/.test(e.stderr));
+      fs.unlinkSync(copy);
+      data.services.api.jvmArgs = ['-jar', 'other.jar'];
+      put(root, manifest, data);
+      await assert.rejects(command(root, 'start', 'api'), e => /替换应用入口/.test(e.stderr));
+      data.services.api.jvmArgs = extra;
+      put(root, manifest, data);
+    }
+    assert.equal((await command(root, 'start', 'api')).status, 'started');
+    const output = kind === 'IDEA' ? 'observed' : 'api/observed';
+    await eventually(() => fs.existsSync(path.join(root, output)));
+    const [pidText, effective, ...observed] = read(root, output).trimEnd().split(/\r?\n/);
+    const pid = Number(pidText);
+    assert.ok(alive(pid));
+    assert.equal(effective, '重复 值');
+    assert.deepEqual(observed.filter(s => s.startsWith('-Dsample=') || s.startsWith('-Dquote=')),
+      ['-Dsample=source value', ...extra.filter(s => s.startsWith('-D'))]);
+    if (modern) assert.ok(observed.join(' ').includes('java.base/java.lang=ALL-UNNAMED'));
+    if (kind === 'IDEA') assert.deepEqual(observed.slice(-2), ['程序 参数', '共享环境']);
+    fs.unlinkSync(path.join(root, gradle ? 'api/build.gradle' : 'api/pom.xml'));
+    assert.equal((await command(root, 'stop', 'api')).status, 'stopped');
+    await eventually(() => !alive(pid));
+  });
+}
+
+test('从 ba7934a 公开初始化器生成并升级 CRLF 项目，保留说明并保护手改脚本', async t => {
+  const root = fixture(t);
+  const base = 'ba7934a';
+  const files = spawnSync('git', ['ls-tree', '-r', '--name-only', base, 'app-services-init'], { cwd: repo, encoding: 'utf8' });
+  if (files.status !== 0) return t.skip('迁移回归需要 Git 历史中的 ba7934a');
+  const old = path.join(fixture(t), 'installed');
+  for (const item of files.stdout.trimEnd().split(/\r?\n/)) {
+    put(old, item, execFileSync('git', ['show', base + ':' + item], { cwd: repo, encoding: 'utf8' }));
+  }
+  put(root, 'pom.xml', '<project><artifactId>api</artifactId></project>');
+  put(root, 'src/main/java/demo/Api.java', javaSource);
+  assert.equal((await initialize(root, path.join(old, 'app-services-init/scripts/init.mjs'))).status, 'created');
+  const data = readJson(root, manifest);
+  data.services.chosen = { ...data.services.api, jvmArgs: ['-Dname=本地 测试'] };
+  delete data.services.api;
+  put(root, manifest, JSON.stringify(data, null, 2).replaceAll('\n', '\r\n'));
+  const original = read(root, manifest);
+  const entry = skill + '/scripts/project.mjs';
+  const oldScript = read(root, entry).replaceAll('\n', '\r\n');
+  put(root, entry, oldScript + '// 人工调整\r\n');
+  put(root, skill + '/SKILL.md', read(root, skill + '/SKILL.md').replaceAll('\n', '\r\n') + '团队指引\r\n');
+  assert.equal((await initialize(root)).status, 'needs_input');
+  put(root, entry, oldScript);
+  assert.equal((await initialize(root)).status, 'updated');
+  assert.equal(read(root, manifest), original);
+  assert.ok(read(root, skill + '/SKILL.md').endsWith('团队指引\r\n'));
+  assert.ok(read(root, skill + '/SKILL.md').includes('stop "服务键"'));
+  assert.equal((await command(root, 'resolve', 'chosen')).jvmArgs[0], '-Dname=本地 测试');
+  assert.equal((await initialize(root)).status, 'unchanged');
+});

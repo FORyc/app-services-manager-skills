@@ -42,6 +42,10 @@ $init = Join-Path $HOME '.agents/skills/app-services-init/scripts/init.mjs'
 
 两种 Java 入口共用服务级 `jvmArgs`。新服务默认 `[]`，已有 v1 清单允许省略，解析时按空数组处理。刷新保留已有数组。每个字符串代表一个完整参数，顺序、重复、引号和内嵌空格原样保留。例如 `["-Dlabel=local api","-ea","-ea"]` 含三个参数。Node.js 服务出现该字段即为无效清单。
 
-项目源设置在前，清单附加项在后。共享 IDEA 的 `VM_PARAMETERS` 于解析时从 XML 取值，按空白分词，支持单双引号分组及转义引号，再逐项追加清单数组。构建模块返回已核验的构建入口、主类和附加参数；构建工具本身的继承、插值、Profile 和动态 JVM 设置留给项目工具链解释。清单和初始化回执均不复制源 VM 参数、环境值或脚本正文。项目 `resolve` 输出可能含本机敏感值。当前版本不启动 JVM。
+项目源设置在前，清单附加项在后。`start` 生成 `java <源 VM 参数> <清单附加项> -jar <匹配产物> <程序参数>` 的参数数组。`--add-opens`、`--add-exports` 等双元素选项可以把独立值放在数组下一项。显式选择应用入口的 `-jar`、`-m`、`--module` 及游离的主类名会被拒绝。
+
+共享 IDEA 的 `VM_PARAMETERS` 按空白分词，支持单双引号分组与转义引号。支持 `ACTIVE_PROFILES`、`PROGRAM_PARAMETERS`、`WORKING_DIRECTORY` 和 `envs`，工作目录必须位于真实工作树内。启动时展开 `$PROJECT_DIR$`、`$MODULE_DIR$`，继承当前进程环境并叠加共享环境。替代 JRE 需要先统一为 `JAVA_HOME`。IDEA 插件、启动前任务、个人环境文件和调试器不在执行范围内。
+
+构建模块读取本模块 Maven Boot 插件 `configuration/jvmArguments` 或属性 `spring-boot.run.jvmArguments`，以及常见 Gradle `bootRun` 块内的字面量 `jvmArgs`。使用 JAR 启动时，构建文件本身不会运行。父 POM、Profile、外部 Gradle 脚本和动态配置不能作为静态参数来源；这些设置可明确写入清单或选定共享 IDEA 入口。选定 IDEA 时采用该配置自己的 VM 参数。初始化不把源环境值或命令复制进共享清单。`resolve` 的参数和脚本输出供本机查看。
 
 [初始化 Schema](../app-services-init/references/init.schema.json) 的 `#/$defs/request`、`#/$defs/result` 定义输入输出。[服务清单 Schema](../app-services-init/references/services.schema.json)定义持久格式。[初始化流程](initialization-flow.md)列有发现范围和故障恢复方式。

@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { discover } from '../runtime/discover.mjs';
 import { Diagnostic, inside, join, json, matches, parseJson, read, relativeName, requireValue, stat } from '../runtime/files.mjs';
-import { lf, managedDoc, outputs, publish } from './output.mjs';
+import { canUpgrade, lf, managedDoc, outputs, publish } from './output.mjs';
 import { manifestText, selectServices } from './services.mjs';
 
 const home = fileURLToPath(new URL('../', import.meta.url));
@@ -67,7 +67,7 @@ function prepare(root, skill, bindings) {
   for (const [name, data] of outputs(skill, managedDoc(doc, skill, services), content)) {
     const before = read(root, join(skill, name));
     if (before !== undefined && lf(data) === lf(before)) continue;
-    requireValue(before === undefined || name === 'services.json' || name === 'SKILL.md',
+    requireValue(before === undefined || name === 'services.json' || name === 'SKILL.md' || canUpgrade(name, before),
       '项目执行文件与发行版本不一致。请先备份并移走该文件，再刷新：' + name, 'needs_input');
     edits.set(name, data);
   }

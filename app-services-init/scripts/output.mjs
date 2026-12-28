@@ -5,27 +5,37 @@ import { fileURLToPath } from 'node:url';
 import { Diagnostic, inside, join, read, requireValue, stat } from '../runtime/files.mjs';
 
 const home = fileURLToPath(new URL('../', import.meta.url));
-const assets = ['files.mjs', 'discover.mjs', 'project.mjs', 'vendor/sax.cjs', 'vendor/LICENSE.md'];
+const assets = ['files.mjs', 'discover.mjs', 'project.mjs', 'lifecycle.mjs', 'jar.mjs', 'posix.mjs', 'worker.mjs', 'windows.mjs', 'windows-job.cs', 'vendor/sax.cjs', 'vendor/LICENSE.md'];
 const marker = '<!-- app-services-init:v1 ';
 const end = '<!-- /app-services-init -->';
 export const lf = text => text.replaceAll('\r\n', '\n');
 const hash = text => createHash('sha256').update(lf(text)).digest('hex');
 
+// ba7934a 生成物的 LF 摘要，只允许原版配套文件自动升级。
+const previous = new Map([
+  ['scripts/project.mjs', '978ba06920ec0020aa630a09d6fbba033351f9ed260e01ebcfdef615ea5a5fb3'],
+  ['scripts/discover.mjs', 'd4f93cc29d51d96cecd2ca42f18b2bbc7001bc0e6349fc3675a555d8ad273a0d'],
+]);
+export const canUpgrade = (name, content) => previous.has(name) && previous.get(name) === hash(content);
+
 function section(skill, services) {
   const command = "node '" + skill.replaceAll("'", "'\\''") + "/scripts/asm.mjs'";
   const types = new Set(Object.values(services).map(s => s.type));
-  const lines = ['# 本项目服务', '', '在仓库根目录列出服务或解析指定服务。将“服务键”替换为列表中的名称。', '',
-    '~~~sh', command + ' list', command + ' resolve "服务键"', '~~~', ''];
-  if (types.has('spring-boot')) lines.push('Spring Boot 解析构建模块或共享 IDEA 配置。services.json 的 jvmArgs 逐项追加到源参数之后。');
+  const lines = ['# 本项目服务', '', '在仓库根目录列出服务，或按服务键解析、启动和停止。将“服务键”替换为列表中的名称。', '',
+    '~~~sh', command + ' list', command + ' resolve "服务键"', command + ' start "服务键"', command + ' stop "服务键"', '~~~', ''];
+  if (types.has('spring-boot')) lines.push('Spring Boot 解析构建模块或共享 IDEA 配置。services.json 的 jvmArgs 逐项追加到源参数之后。',
+    'Java 需要已构建且主类匹配的可执行 JAR；Maven 构建前先确认项目没有运行中的 Java 服务。');
   if (types.has('node')) lines.push('Node.js 从当前包解析脚本正文及包管理器。');
-  lines.push('解析结果供本机查看，可能包含项目源配置中的参数。后台启停、状态和日志尚未实现。');
+  lines.push('启停按工作树和服务键隔离。started 表示启动进程度过观察期，业务就绪需另行确认。',
+    'stop 可在清单或入口失效后停止受管进程树。解析结果可能包含本机参数。');
   const body = lines.join('\n') + '\n';
   return marker + hash(body) + ' -->\n' + body + end;
 }
 
 export function managedDoc(existing, skill, services) {
   const block = section(skill, services);
-  if (existing === undefined) return '---\nname: app-services\ndescription: 列出当前工作树服务，解析选定服务的入口和参数。\n---\n\n' +
+  const description = '列出和解析当前工作树服务，启动或停止指定服务。';
+  if (existing === undefined) return '---\nname: app-services\ndescription: ' + description + '\n---\n\n' +
     block + '\n\n<!-- 可在此补充团队说明。 -->\n';
   const start = existing.indexOf(marker);
   const header = /^<!-- app-services-init:v1 ([a-f0-9]{64}) -->\r?\n/.exec(existing.slice(start));
@@ -35,7 +45,10 @@ export function managedDoc(existing, skill, services) {
     existing.indexOf(end, stop + 1) < 0 && header[1] === hash(existing.slice(bodyStart, stop));
   requireValue(valid, '同名 Skill 或生成段已人工修改，请先移走同名目录，或恢复生成段并把团队说明放在标记外。', 'needs_input');
   if (lf(existing.slice(start, stop + end.length)) === block) return existing;
-  return existing.slice(0, start) + block + existing.slice(stop + end.length);
+  const prefix = existing.slice(0, start).replace(
+    /^(---\r?\nname: app-services\r?\ndescription: )列出当前工作树服务，解析选定服务的入口和参数。(?=\r?\n---)/,
+    '$1' + description);
+  return prefix + block + existing.slice(stop + end.length);
 }
 
 export function outputs(skill, doc, manifest) {

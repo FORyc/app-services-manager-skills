@@ -99,7 +99,7 @@ function configurations(root, file) {
     const mainClass = opts.get('SPRING_BOOT_MAIN_CLASS') ?? opts.get('MAIN_CLASS_NAME');
     if (!mainClass) return [];
     return [{ name: attributes.name, mainClass, module: children.find(n => n.name === 'module')?.attributes.name,
-      vm: opts.get('VM_PARAMETERS') ?? '' }];
+      vm: opts.get('VM_PARAMETERS') ?? '', opts, envs: children.find(n => n.name === 'envs')?.children ?? [] }];
   });
 }
 
@@ -177,6 +177,39 @@ function vmArguments(text) {
   return args;
 }
 
+function buildVmArgs(root, dir, file) {
+  const source = read(root, join(dir, file));
+  const unsupported = '无法静态解析构建入口的 JVM 参数，请选择共享 IDEA 入口，或将参数明确写入 services.json 并移除动态设置。';
+  if (file === 'pom.xml') {
+    const pom = xml(source, file);
+    const field = (node, key) => node?.children.find(c => c.name === key);
+    const plugins = field(field(pom, 'build'), 'plugins')?.children ?? [];
+    const boot = plugins.find(p => field(p, 'artifactId')?.text.trim() === 'spring-boot-maven-plugin');
+    const vm = field(field(boot, 'configuration'), 'jvmArguments')?.text ??
+      field(field(pom, 'properties'), 'spring-boot.run.jvmArguments')?.text ?? '';
+    requireValue(!vm.includes('$' + '{'), unsupported);
+    return vmArguments(vm);
+  }
+  // 只解释 bootRun 块中的字面量 jvmArgs；不执行 Gradle 构建语言。
+  const args = [];
+  const clean = source.replace(/\/\*[\s\S]*?\*\/|^\s*\/\/[^\n]*/gm, '');
+  for (const block of clean.matchAll(/(?:\bbootRun\b|["']bootRun["']\s*\))\s*\{([^}]*)(?:\}|$)/g)) {
+    for (const line of block[1].split(/\r?\n|;/)) {
+      if (!/\bjvmArgs\b/.test(line)) continue;
+      const match = /^\s*jvmArgs\s*(?:=\s*)?(?:listOf\s*)?(?:[\[(]\s*)?(.*?)\s*[\])]?\s*$/.exec(line);
+      requireValue(match, unsupported);
+      const literal = /"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)'/g;
+      requireValue(!match[1].replace(literal, '').replace(/[\s,]/g, ''), unsupported);
+      for (const word of match[1].matchAll(literal)) {
+        const value = word[1] ?? word[2];
+        requireValue(!(word[1] && value.includes('$')) && !/\\(?![\\"'])/.test(value), unsupported);
+        args.push(value.replace(/\\([\\"'])/g, '$1'));
+      }
+    }
+  }
+  return args;
+}
+
 function manager(root, dir) {
   for (;;) {
     const pkg = nodePackage(root, dir);
@@ -190,7 +223,7 @@ function manager(root, dir) {
   }
 }
 
-export function resolveService(root, service, groups) {
+export function resolveService(root, service, groups, action) {
   const { type, modulePath, entry } = service;
   const stale = () => { throw new Diagnostic('服务引用已失效，请刷新清单：' + modulePath, 'needs_input'); };
   if (type === 'node') {
@@ -202,11 +235,13 @@ export function resolveService(root, service, groups) {
   if (!mod) stale();
   let mainClass;
   let sourceArgs = [];
+  let launchSettings;
   if (entry.kind === 'boot-module') {
     const candidates = mod.entries.filter(e => e.buildFile === entry.buildFile &&
       (!entry.mainClass || entry.mainClass === e.mainClass));
     if (candidates.length !== 1) stale();
     mainClass = candidates[0].mainClass;
+    if (action === 'resolve' || action === 'start') sourceArgs = buildVmArgs(root, modulePath, entry.buildFile);
   } else {
     const configs = configurations(root, entry.file).filter(c => c.name === entry.name);
     if (configs.length !== 1) stale();
@@ -215,6 +250,23 @@ export function resolveService(root, service, groups) {
     if (matching.length !== 1 || matching[0] !== mod) stale();
     mainClass = config.mainClass;
     sourceArgs = vmArguments(config.vm);
+    const profiles = config.opts.get('ACTIVE_PROFILES');
+    if (profiles) sourceArgs.unshift('-Dspring.profiles.active=' + profiles);
+    if (action === 'start') {
+      const moduleDir = inside(root, modulePath);
+      const expand = text => text.replaceAll('$PROJECT_DIR$', () => root).replaceAll('$MODULE_DIR$', () => moduleDir);
+      const target = path.resolve(moduleDir, expand(config.opts.get('WORKING_DIRECTORY') || moduleDir));
+      const relative = path.relative(root, target).split(path.sep).join('/') || '.';
+      const cwd = inside(root, relative);
+      requireValue(stat(cwd)?.isDirectory(), '共享 IDEA 工作目录不存在。');
+      requireValue(config.opts.get('ALTERNATIVE_JRE_PATH_ENABLED') !== 'true', '共享 IDEA 指定了替代 JRE，请统一到 JAVA_HOME，或选择构建模块入口。');
+      sourceArgs = sourceArgs.map(expand);
+      launchSettings = { cwd, programArgs: vmArguments(config.opts.get('PROGRAM_PARAMETERS') ?? '').map(expand),
+        env: Object.fromEntries(config.envs.filter(n => n.name === 'env').map(({ attributes: a }) => {
+          requireValue(a.name && !/[=\0]/.test(a.name) && typeof a.value === 'string', '共享 IDEA 环境变量无效。');
+          return [a.name, expand(a.value)];
+        })) };
+    }
   }
-  return { type, modulePath, entry, mainClass, jvmArgs: [...sourceArgs, ...(service.jvmArgs ?? [])] };
+  return { type, modulePath, entry, mainClass, jvmArgs: [...sourceArgs, ...(service.jvmArgs ?? [])], ...(launchSettings && { launchSettings }) };
 }
