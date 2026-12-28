@@ -11,10 +11,11 @@ const end = '<!-- /app-services-init -->';
 export const lf = text => text.replaceAll('\r\n', '\n');
 const hash = text => createHash('sha256').update(lf(text)).digest('hex');
 
-// ba7934a 生成物的 LF 摘要，只允许原版配套文件自动升级。
+// 已交付生成物的 LF 摘要，只允许原版配套文件自动升级。
 const previous = new Map([
   ['scripts/project.mjs', '978ba06920ec0020aa630a09d6fbba033351f9ed260e01ebcfdef615ea5a5fb3'],
   ['scripts/discover.mjs', 'd4f93cc29d51d96cecd2ca42f18b2bbc7001bc0e6349fc3675a555d8ad273a0d'],
+  ['scripts/windows-job.cs', 'c6d7ba2a4d74ba004c2e4bf05951d5949ba64f464d67c9ac234d63b084313e16'],
 ]);
 export const canUpgrade = (name, content) => previous.has(name) && previous.get(name) === hash(content);
 

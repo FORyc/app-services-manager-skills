@@ -56,7 +56,7 @@ public static class AppServiceJob {
     [DllImport(Kernel)] static extern bool GetExitCodeProcess(IntPtr proc, out uint code);
     [DllImport(Kernel)] static extern bool FreeConsole();
     [DllImport(Kernel)] static extern bool AttachConsole(int pid);
-    [DllImport(Kernel)] static extern bool SetConsoleCtrlHandler(IntPtr handler, bool add);
+    [DllImport(Kernel, SetLastError=true)] static extern bool SetConsoleCtrlHandler(IntPtr handler, bool add);
     [DllImport(Kernel)] static extern bool GenerateConsoleCtrlEvent(uint signal, uint group);
 
     static void Check(bool ok) { if (!ok) throw new Win32Exception(Marshal.GetLastWin32Error()); }
@@ -76,6 +76,8 @@ public static class AppServiceJob {
                 Check(UpdateProcThreadAttribute(list, 0, (IntPtr)0x2000D, ref job, (IntPtr)IntPtr.Size, IntPtr.Zero, IntPtr.Zero));
                 var startup = new Startup { size = Marshal.SizeOf(typeof(Startup)), flags = 1, attributes = list };
                 ProcessInfo proc;
+                // 分离宿主的 Ctrl+C 忽略位可被继承，必须在创建业务进程前恢复。
+                Check(SetConsoleCtrlHandler(IntPtr.Zero, false));
                 Check(CreateProcessW(exe, new StringBuilder(line), IntPtr.Zero, IntPtr.Zero, false,
                     0x80010, IntPtr.Zero, cwd, ref startup, out proc)); // 扩展属性与独立隐藏控制台
                 CloseHandle(proc.thread);

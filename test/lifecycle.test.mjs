@@ -128,6 +128,10 @@ import java.util.*;
 @SpringBootApplication
 public class Api {
   public static void main(String[] args) throws Exception {
+    Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+      try { Files.write(Paths.get("fixture-graceful.txt"), Arrays.asList("ok"), StandardCharsets.UTF_8); }
+      catch (Exception failure) { throw new RuntimeException(failure); }
+    }));
     List<String> report = new ArrayList<String>();
     report.add(ManagementFactory.getRuntimeMXBean().getName().split("@")[0]);
     report.add(System.getProperty("sample"));
@@ -194,6 +198,7 @@ for (const kind of ['Maven', 'Gradle', 'IDEA']) {
     fs.unlinkSync(path.join(root, gradle ? 'api/build.gradle' : 'api/pom.xml'));
     assert.equal((await command(root, 'stop', 'api')).status, 'stopped');
     await eventually(() => !alive(pid));
+    assert.equal(read(root, path.posix.join(path.posix.dirname(output), 'fixture-graceful.txt')).trim(), 'ok');
   });
 }
 
