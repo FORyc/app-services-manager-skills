@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "services": {
+    "api": {
+      "type": "spring-boot",
+      "modulePath": "apps/api",
+      "entry": {
+        "kind": "boot-module",
+        "buildFile": "pom.xml",
+        "mainClass": "com.example.api.ApiApplication"
+      }
+    },
+    "web": {
+      "type": "node",
+      "modulePath": "apps/web",
+      "entry": {
+        "kind": "package-script",
+        "script": "dev"
+      }
+    }
+  }
+}

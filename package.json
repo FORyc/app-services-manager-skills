@@ -1,0 +1,14 @@
+{
+  "name": "app-services-manager-skills",
+  "private": true,
+  "scripts": {
+    "test": "node --test test/format.test.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "devDependencies": {
+    "ajv": "^8.17.1",
+    "yaml": "^2.8.1"
+  }
+}
