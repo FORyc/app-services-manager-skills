@@ -1,23 +1,29 @@
 # ASM Skills
 
-本仓维护 Spring Boot 与 Node.js 项目的服务管理 Skill 设计及 v1 格式。设计中，每个工作树共用一份服务清单，每次运行操作定位一个服务。
+把 [app-services-init](app-services-init/SKILL.md) 整个目录复制到宿主的用户技能目录，即可在任意项目里初始化服务清单。需要 Node.js 20 或更高版本。发行目录自带 XML 解析器 sax 1.4.3 及其[许可证](app-services-init/runtime/vendor/LICENSE.md)。初始化器和生成物都可以离线运行。
 
-| 维护入口 | 内容 |
-|---|---|
-| [初始化流程](docs/initialization-flow.md) | 用户级与项目级入口、服务发现与刷新、单服务运行边界和迁移验收 |
-| [v1 格式](docs/format-v1.md) | 初始化请求、六种回执、项目服务清单和引用规则 |
-| [入口样件](app-services-init/SKILL.md) | 已交付的用户级 Skill 说明与 YAML 元数据 |
-| [初始化 Schema](app-services-init/references/init.schema.json) · [清单 Schema](app-services-init/references/services.schema.json) · [混合项目示例](app-services-init/references/services.example.json) | 可直接读取和校验的 v1 文件 |
+## 在项目里使用
 
-## 在本仓校验
+以下 PowerShell 命令从目标项目根运行，假设用户级 Skill 装在 Codex 默认目录。标准输入传 JSON，避免 shell 更改引号。
 
-使用 Node.js 20 或更高版本和 npm，在仓库根目录运行：
+~~~powershell
+$init = Join-Path $HOME '.agents/skills/app-services-init/scripts/init.mjs'
+'{"projectRoot":".","skillDir":".agents/skills"}' | node $init
+node .agents/skills/app-services/scripts/asm.mjs list
+node .agents/skills/app-services/scripts/asm.mjs resolve api
+~~~
 
-```sh
+`resolve` 的参数是 `list` 返回的服务键。将生成的整个项目级 `app-services` 目录随项目提交，换工作树后可直接使用。Claude Code 的用户目录和项目目录均使用 `.claude/skills`。
+
+[初始化流程](docs/initialization-flow.md)说明扫描范围、冲突处理和运行边界。[v1 格式](docs/format-v1.md)给出请求、选择、回执与 JVM 参数约定。
+
+## 开发校验
+
+在本仓根目录运行。开发依赖用于格式回归，业务项目无需安装。
+
+~~~sh
 npm ci
 npm test
-```
+~~~
 
-[校验用例](test/format.test.mjs)使用本地 Ajv Draft 2020-12 和 YAML 解析器，覆盖服务清单、请求与回执的 16 个正例和 32 个反例，并核验入口元数据、文件编码与仓内相对链接。依赖安装完成后可离线运行测试。
-
-已交付文档、入口样件、Schema、示例与格式校验。初始化器、项目管理执行器和业务服务启停仍处于设计阶段，真实宿主发现、项目文件生成与跨会话进程管理待实现后验收。
+[格式测试](test/format.test.mjs)使用 Ajv Draft 2020-12 校验两份 Schema，并检查元数据、编码及文档链接。[入口测试](test/init.test.mjs)在临时工作树运行真实初始化器和生成的服务解析命令。

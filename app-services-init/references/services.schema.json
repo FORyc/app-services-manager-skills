@@ -90,11 +90,15 @@
             },
             {
               "$ref": "#/$defs/ideaRun"
-            },
-            {
-              "$ref": "#/$defs/asmConfig"
             }
           ]
+        },
+        "jvmArgs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "按数组顺序追加到应用 JVM 的参数，每项为一个完整参数。"
         }
       },
       "required": [
@@ -114,14 +118,7 @@
           "$ref": "#/$defs/modulePath"
         },
         "entry": {
-          "oneOf": [
-            {
-              "$ref": "#/$defs/packageScript"
-            },
-            {
-              "$ref": "#/$defs/asmConfig"
-            }
-          ]
+          "$ref": "#/$defs/packageScript"
         }
       },
       "required": [
@@ -211,32 +208,6 @@
       "required": [
         "kind",
         "script"
-      ],
-      "additionalProperties": false
-    },
-    "asmConfig": {
-      "description": "file 为项目根已生效的 ASM 配置文件，name 为其中包含显式启动入口的规范化服务名。",
-      "type": "object",
-      "properties": {
-        "kind": {
-          "const": "asm-config"
-        },
-        "file": {
-          "enum": [
-            ".app-services-mcp.yaml",
-            ".app-services-mcp.yml",
-            ".spring-mcp.yaml",
-            ".spring-mcp.yml"
-          ]
-        },
-        "name": {
-          "$ref": "#/$defs/label"
-        }
-      },
-      "required": [
-        "kind",
-        "file",
-        "name"
       ],
       "additionalProperties": false
     }

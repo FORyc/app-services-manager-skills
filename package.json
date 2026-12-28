@@ -2,7 +2,7 @@
   "name": "app-services-manager-skills",
   "private": true,
   "scripts": {
-    "test": "node --test test/format.test.mjs"
+    "test": "node --test"
   },
   "engines": {
     "node": ">=20"

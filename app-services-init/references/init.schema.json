@@ -60,6 +60,50 @@
         "skillDir": {
           "$ref": "#/$defs/relativePath",
           "description": "项目根下宿主可发现的技能父目录，例如 .agents/skills。"
+        },
+        "bindings": {
+          "type": "object",
+          "description": "以服务键确认候选或修复失效引用。删除已消失服务时取 null。",
+          "propertyNames": {
+            "$ref": "#/$defs/label"
+          },
+          "additionalProperties": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type",
+                  "modulePath",
+                  "entry"
+                ],
+                "properties": {
+                  "type": {
+                    "enum": [
+                      "spring-boot",
+                      "node"
+                    ]
+                  },
+                  "modulePath": {
+                    "anyOf": [
+                      {
+                        "const": "."
+                      },
+                      {
+                        "$ref": "#/$defs/relativePath"
+                      }
+                    ]
+                  },
+                  "entry": {
+                    "type": "object"
+                  }
+                },
+                "additionalProperties": false
+              }
+            ]
+          }
         }
       },
       "additionalProperties": false,

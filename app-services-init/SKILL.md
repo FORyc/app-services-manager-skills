@@ -3,13 +3,23 @@ name: app-services-init
 description: 在用户要求接入仓库或刷新服务清单时，按 Spring Boot 和 Node.js 项目配置初始化或更新项目级 app-services Skill。
 ---
 
-# 初始化项目服务管理
+# 初始化或刷新本项目
 
-“初始化本项目的服务管理”和“刷新本项目的服务清单”使用同一个入口。输入和返回值遵循 [初始化格式](references/init.schema.json)。
+1. 调用本 Skill 自带的 [scripts/init.mjs](scripts/init.mjs)，使用 Node.js 20+。在用户的工作目录通过标准输入传一份 JSON 对象。Git 工作树默认请求为 `{}`。非 Git 目录传 `{"projectRoot":"."}`。项目和宿主目录已明确时直接生成。
+2. `skillDir` 指相对项目根的技能父目录。Codex 使用 `.agents/skills`，Claude Code 使用 `.claude/skills`。从两者之一的用户目录安装时会自动识别宿主。独立调用可设置 `ASM_HOST=codex` 或 `claude`。使用自定义发现路径时，先由宿主把确实已配置的相对路径通过环境变量 `ASM_SKILL_DIRS` 传成 JSON 字符串数组，然后在请求中选择其中一个。
+3. 读取 [v1 请求与回执](references/init.schema.json)。`created`、`updated`、`unchanged` 返回清单位置、服务键和实际差异。`needs_input` 时向用户展示候选或冲突。将用户确认的 `bindings` 合并进原请求重试。对失效且已消失的服务可确认 `{"bindings":{"旧服务键":null}}`。同名手写说明须由用户先移走或更名。`no_services` 和 `error` 时展示诊断。
+4. 生成的 [v1 服务清单](references/services.schema.json)按[混合项目示例](references/services.example.json)记录引用。Java 的 `jvmArgs` 每项是一个附加 JVM 参数，允许重复与内嵌空格。共享 IDEA 的源 VM 参数保留在原 XML 中。团队应只把适于共享的附加值写入清单。
+5. 在项目根用生成的 `node <skillDir>/app-services/scripts/asm.mjs list` 或 `resolve 服务键` 核验当前服务。输出的源参数和脚本正文供本机查看。当前版本只做发现与解析。
 
-1. `projectRoot` 可省略，默认当前 Git 工作树根。显式路径相对调用目录解析，也接受绝对路径。无法定位根目录时请用户指定。`skillDir` 是项目根下的技能父目录。显式选择优先，其次沿用已有且宿主可发现的约定，最后取宿主默认值。写入前核验真实路径仍在目标项目内，包括已有目录链接。
-2. 依次查找 `.app-services-mcp.yaml`、`.app-services-mcp.yml`、`.spring-mcp.yaml`、`.spring-mcp.yml`，采用第一份存在的项目配置。优先使用其中明确声明的服务选择和设置，再读 Maven、Gradle、共享 IDEA 运行配置、Node.js workspace 及 `package.json`。初始化只检查项目文件，无需运行仓库的启动、安装或构建脚本。
-3. 按 [服务清单结构](references/services.schema.json) 生成 `<skillDir>/app-services/services.json`。参照[混合项目示例](references/services.example.json)。使用项目内唯一的服务键，保留有效的旧键和已选入口。只保存入口引用。检查模块和入口确实存在、技术栈匹配且位于当前工作树，Node.js 的脚本必须是目标包的 `scripts` 自有键。
-4. 具体端口、Profile、命令正文和环境值由运行时从源配置取得。个人工作区里的 IDEA 配置可用于发现候选，持久引用采用可共享的配置。仅个人配置才能复现的启动方式，先请用户选择可共享入口。重名、原引用失效或同名手写 Skill 有覆盖风险时，列出具体差异与可选项，收到选择后重新核验。
-5. 与项目管理说明和发行包提供的执行入口一起校验后写入。清单仅接受数字版本 1，逐层拒绝未知字段和重复 JSON 键。新项目没有可管理服务时返回 `no_services`。已有清单突然扫空时返回 `needs_input` 并保留原件。未知版本或无效配置返回 `error`。中途失败保留原有可用文件。
-6. 成功回执的 `serviceIds` 是写入后或已存在的完整服务键列表。`changes` 按服务键比较清单，分别列新增、同键内容变更和移除。首次生成时 `added` 等于 `serviceIds`。列表和新生成清单的服务键按 UTF-16 码元升序排列。相同有效输入返回 `unchanged`，保留手工说明、已有文件内容和时间戳。新写文件统一为 UTF-8 无 BOM、LF、末尾换行，JSON 缩进两空格。
+在采用 Codex 默认目录的项目根，可直接运行：
+
+~~~powershell
+$init = Join-Path $HOME '.agents/skills/app-services-init/scripts/init.mjs'
+'{"projectRoot":".","skillDir":".agents/skills"}' | node $init
+~~~
+
+若 `apps/web` 提供多个启动脚本，用户选定 `dev:local` 后可重试：
+
+~~~powershell
+'{"projectRoot":".","bindings":{"web":{"type":"node","modulePath":"apps/web","entry":{"kind":"package-script","script":"dev:local"}}}}' | node $init
+~~~

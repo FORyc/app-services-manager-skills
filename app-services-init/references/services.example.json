@@ -8,7 +8,11 @@
         "kind": "boot-module",
         "buildFile": "pom.xml",
         "mainClass": "com.example.api.ApiApplication"
-      }
+      },
+      "jvmArgs": [
+        "-Xmx512m",
+        "-Dapp.label=local api"
+      ]
     },
     "web": {
       "type": "node",
