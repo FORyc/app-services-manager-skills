@@ -12,7 +12,7 @@ npx skills add ./app-services-init -g -a codex
 
 切换到业务仓库根目录，在对应宿主中说“初始化本项目的服务管理”。将生成的 `.agents/skills/app-services/`（Codex）或 `.claude/skills/app-services/`（Claude Code）随业务代码提交。以后服务有变动时，说“刷新本项目的服务清单”。
 
-安装用的 `skills` CLI 1.12.2 要求 Node.js 22.20.0 或更高版本，Skill 本身运行需要 Node.js 20 或更高版本。等远程 `main` 包含完整实现后，可在任意目录把命令中的本地路径换成 `FORyc/app-services-manager-skills`。
+安装时，`npx` 调用的第三方工具 `skills` 1.12.2 要求 Node.js 22.20.0 或更高版本。安装完成后，初始化脚本和项目管理脚本使用 Node.js 20 或更高版本。等远程 `main` 包含完整实现后，可在任意目录把命令中的本地路径换成 `FORyc/app-services-manager-skills`。
 
 ## 能做什么
 
@@ -24,7 +24,13 @@ npx skills add ./app-services-init -g -a codex
 | 启动与停止 | `start api`、`stop api` 操作单项，也可传入多个服务键。批量操作按输入顺序去重，一项失败仍处理后续项。实例按真实工作树和服务键隔离。 |
 | 应用 JVM 参数 | 在项目级 `services.json` 的 `services.<id>.jvmArgs` 中填写附加参数。启动时，这些参数接在源 VM 参数之后，按顺序逐项传给实际运行服务的 Java 进程，保留重复项和参数内的空格。 |
 
-启动 Node.js 服务需要项目的包管理器和依赖。启动 Java 服务需要 JDK 的 `java`、`jar` 和已构建的匹配可执行 JAR。初始化与启动均不会代为构建项目。详情见[发现与运行条件](docs/initialization-flow.md)、[清单格式与参数](docs/format-v1.md)。
+业务服务沿用项目自己的运行环境。服务需要旧版 Node.js 时，将业务用的 Node.js 和配套包管理器放在当前终端的 `PATH` 最前面，备好项目依赖，再用 Node.js 20+ 的绝对路径运行项目的 `scripts/asm.mjs`。例如，在业务仓库根目录用 PowerShell 启动 Codex 项目的服务时，可将下例中的路径和服务键换成实际值。
+
+~~~powershell
+& 'C:\tools\node-modern\node.exe' ./.agents/skills/app-services/scripts/asm.mjs start web
+~~~
+
+Java 服务使用 `JAVA_HOME` 指定的 JDK，未设置时从 `PATH` 查找 `java` 和 `jar`。项目需先构建与该 JDK 兼容的可执行 JAR。详情见[发现与运行条件](docs/initialization-flow.md)、[清单格式与参数](docs/format-v1.md)。
 
 ## 开发与许可
 
