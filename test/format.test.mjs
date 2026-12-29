@@ -116,7 +116,7 @@ it('入口 YAML 元数据与 v1 定稿一致', () => {
   assert.ok(match, skill);
   assert.deepEqual(parse(match[1]), {
     name: 'app-services-init',
-    description: '在用户要求接入仓库或刷新服务清单时，按 Spring Boot 和 Node.js 项目配置初始化或更新项目级 app-services Skill。',
+    description: '首次接入或刷新 Spring Boot 和 Node.js 项目的服务清单。接入或刷新时可按服务名或项目相对目录补录，并按请求调用项目入口编译。',
   });
 });
 

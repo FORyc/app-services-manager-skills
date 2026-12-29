@@ -2,6 +2,14 @@
 
 项目级 `app-services` 用于管理 Spring Boot 和 Node.js 服务，可独立于 MCP 使用。新项目只需一人安装初始化器，已接入项目的成员检出仓库即可直接使用。
 
+在业务项目里可以直接这样说。
+
+> 把 apps/worker 加进来并编译
+
+已登记的服务只需一句。
+
+> 编译 worker
+
 ## 安装与接入
 
 在含有 `app-services-init/scripts/init.mjs` 的本仓库工作分支根目录运行以下命令。使用 Claude Code 时，将 `codex` 换成 `claude-code`。
@@ -25,7 +33,7 @@ npx skills add ./app-services-init -g -a codex
 | 启动与停止 | `start api`、`stop api` 操作单项，也可传入多个服务键。批量操作按输入顺序去重，一项失败仍处理后续项。实例按真实工作树和服务键隔离。 |
 | 应用 JVM 参数 | 在项目级 `services.json` 的 `services.<id>.jvmArgs` 中填写附加参数。启动时，这些参数接在源 VM 参数之后，按顺序逐项传给实际运行服务的 Java 进程，保留重复项和参数内的空格。 |
 
-漏掉服务时，可在项目级 `services.json` 的 `services` 对象补入入口，或让初始化器接收 `bindings`。见[手工补录示例](docs/format-v1.md)。
+入口明确时，宿主会按请求补录并编译目标服务。有多个启动入口时，宿主会列出候选供选择。详见[服务清单与补录示例](docs/format-v1.md)。
 
 业务服务沿用项目自己的运行环境。服务需要旧版 Node.js 时，将业务用的 Node.js 和配套包管理器放在当前终端的 `PATH` 最前面，备好项目依赖，再用 Node.js 20+ 的绝对路径运行项目的 `scripts/asm.mjs`。例如，在业务仓库根目录用 PowerShell 启动 Codex 项目的服务时，可将下例中的路径和服务键换成实际值。
 
