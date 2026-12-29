@@ -216,7 +216,7 @@ for (const kind of ['Maven', 'Gradle', 'IDEA']) {
   });
 }
 
-for (const base of ['ba7934a', 'e1cbfad']) test('从 ' + base + ' 公开初始化器升级 CRLF 项目并保护手改脚本', async t => {
+for (const base of ['ba7934a', 'e1cbfad', 'fa36ff6']) test('从 ' + base + ' 公开初始化器升级 CRLF 项目并保护手改脚本', async t => {
   const root = fixture(t);
   const files = spawnSync('git', ['ls-tree', '-r', '--name-only', base, 'app-services-init'], { cwd: repo, encoding: 'utf8' });
   if (files.status !== 0) return t.skip('迁移回归需要 Git 历史中的 ' + base);
@@ -242,6 +242,7 @@ for (const base of ['ba7934a', 'e1cbfad']) test('从 ' + base + ' 公开初始�
   assert.equal(read(root, manifest), original);
   assert.ok(read(root, skill + '/SKILL.md').endsWith('团队指引\r\n'));
   assert.ok(read(root, skill + '/SKILL.md').includes('stop "服务键"'));
+  assert.match(read(root, skill + '/SKILL.md'), /^description: .*默认启动模式.*本次模式/m);
   assert.equal((await command(root, 'resolve', 'chosen')).jvmArgs[0], '-Dname=本地 测试');
   put(root, 'mvnw' + (win ? '.cmd' : ''), win ? '@exit /b 0\r\n' : '#!/bin/sh\nexit 0\n');
   fs.chmodSync(path.join(root, 'mvnw' + (win ? '.cmd' : '')), 0o755);
@@ -456,4 +457,79 @@ test('选定 IDEA 的 Maven reactor 与 Gradle 包装器在含空格的模块路
   fs.unlinkSync(path.join(root, dir, 'pom.xml'));
   assert.equal((await command(root, 'build', 'api')).status, 'built');
   assert.deepEqual(readJson(root, dir + '/args.json'), ['--init-script', path.join(root, skill, 'scripts/select-task.gradle'), 'bootJar']);
+});
+
+test('Node 模式只覆盖本次启动，保存默认与刷新共用锁，运行中的服务保持原进程', async t => {
+  const root = fixture(t, 'web');
+  const scripts = { start: 'node server.cjs', 'dev:local': 'node server.cjs', 'queue:run': 'node server.cjs' };
+  put(root, 'web/package.json', { name: 'web', scripts });
+  put(root, 'web/server.cjs', "require('fs').appendFileSync('runs',process.env.npm_lifecycle_event+'\\n');setInterval(()=>{},1000)");
+  put(root, 'api/pom.xml', '<project><artifactId>api</artifactId></project>');
+  put(root, 'api/src/main/java/demo/Api.java', javaSource);
+  const prompt = await initialize(root);
+  assert.equal(prompt.status, 'needs_input');
+  assert.match(prompt.messages.join(' '), /默认启动脚本/);
+  assert.ok(!prompt.messages.join(' ').includes('server.cjs'));
+  const bindings = { web: { type: 'node', modulePath: 'web', entry: { kind: 'package-script', script: 'start' } } };
+  const { stdout } = await exec(process.execPath, [init, JSON.stringify({ projectRoot: root, skillDir: '.agents/skills', bindings })]);
+  assert.equal(JSON.parse(stdout).status, 'created');
+  const data = readJson(root, manifest);
+  data.services.api.jvmArgs = ['-Dname=保留'];
+  put(root, manifest, data);
+  const initial = read(root, manifest);
+  assert.deepEqual(await command(root, 'mode', 'web'), { id: 'web', defaultScript: 'start', defaultValid: true, availableScripts: ['dev:local', 'start'] });
+  for (const args of [['start', 'web', '--mode'], ['start', '--mode', 'dev:local'], ['start', 'web', '--mode', 'dev:local', 'web'],
+    ['start', 'web', '--mdoe', 'dev:local'], ['start', 'web', '--mode', '--unknown'], ['start', 'web', '--mode', 'missing'], ['mode', 'web', 'constructor'], ['mode', 'api']]) {
+    await assert.rejects(command(root, ...args), e => e.code === 1);
+  }
+  assert.equal((await command(root, 'status', 'web')).status, 'not_running');
+  const lock = path.join(root, path.dirname(skill), '.app-services-init.lock');
+  fs.mkdirSync(lock);
+  try {
+    await assert.rejects(command(root, 'mode', 'web', 'dev:local'), e => /重试/.test(e.stderr));
+  } finally { fs.rmdirSync(lock); }
+  assert.equal(read(root, manifest), initial);
+  await assert.rejects(command(root, 'start', 'api', 'web', 'web', '--mode', 'queue:run'), e => {
+    const [bad, web] = JSON.parse(e.stdout);
+    assert.match(bad.reason, /Node.js/);
+    assert.deepEqual(web, { id: 'web', status: 'started' });
+    return e.code === 1;
+  });
+  await eventually(() => fs.existsSync(path.join(root, 'web/runs')));
+  assert.equal(read(root, manifest), initial);
+  assert.equal(read(root, 'web/runs'), 'queue:run\n');
+  assert.equal((await command(root, 'mode', 'web', 'dev:local')).defaultScript, 'dev:local');
+  assert.equal((await command(root, 'start', 'web', '--mode', 'start')).status, 'already_running');
+  assert.equal((await initialize(root)).status, 'unchanged');
+  assert.deepEqual(readJson(root, manifest).services.api, data.services.api);
+  await command(root, 'stop', 'web');
+  assert.equal((await command(root, 'start', 'web')).status, 'started');
+  await eventually(() => read(root, 'web/runs') === 'queue:run\ndev:local\n');
+  await command(root, 'stop', 'web');
+  delete scripts['dev:local'];
+  put(root, 'web/package.json', { name: 'web', scripts });
+  assert.equal((await command(root, 'mode', 'web')).defaultValid, false);
+  assert.equal((await command(root, 'mode', 'web', 'queue:run')).defaultValid, true);
+  assert.equal((await initialize(root)).status, 'unchanged');
+});
+
+test('保留形似模式标志的服务键，误写批量选项不会部分启停', async t => {
+  const root = fixture(t);
+  const ids = ['--mode', '--mode=demo'];
+  for (const [i, id] of ids.entries()) {
+    put(root, i + '/package.json', { name: id, scripts: { start: 'node service.cjs', build: 'node -v' } });
+    put(root, i + '/service.cjs', "require('fs').writeFileSync('pid',String(process.pid));setInterval(()=>{},1000)");
+  }
+  await initialize(root);
+  for (const id of ids) assert.equal((await command(root, 'build', id)).status, 'built');
+  try {
+    assert.deepEqual(await command(root, 'start', '--mode', 'start', '--', ...ids), ids.map(id => ({ id, status: 'started' })));
+    for (const i of [0, 1]) await eventually(() => fs.existsSync(path.join(root, String(i), 'pid')));
+    const pids = [0, 1].map(i => Number(read(root, i + '/pid')));
+    await assert.rejects(command(root, 'stop', ids[1], '--mdoe', 'start'), e => e.code === 1);
+    assert.ok(pids.every(alive));
+    fs.unlinkSync(path.join(root, manifest));
+    for (const id of ids) assert.equal((await command(root, 'stop', id)).status, 'stopped');
+    await eventually(() => pids.every(pid => !alive(pid)));
+  } finally { await command(root, 'stop', '--', ...ids); }
 });

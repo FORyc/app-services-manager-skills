@@ -14,6 +14,7 @@ function options(id, groups) {
 export function selectServices(root, groups, previous, bindings, schema) {
   const services = Object.create(null);
   const messages = [];
+  const unresolved = [];
   const check = service => resolveService(root, service, groups);
   for (const [id, choice] of Object.entries(bindings)) {
     const old = Object.hasOwn(previous, id) ? previous[id] : undefined;
@@ -44,15 +45,18 @@ export function selectServices(root, groups, previous, bindings, schema) {
       services[id] = old;
     } catch (error) {
       if (!(error instanceof Diagnostic) || error.status !== 'needs_input') throw error;
+      unresolved.push(old);
       const local = groups.filter(g => sameModule(g, old));
       const choices = options(id, local.length ? local : groups.filter(g => g.type === old.type));
-      messages.push(id + ' 的引用已失效。请确认重新绑定或移除：' + [choices, binding(id, null)].filter(Boolean).join(' 或 '));
+      const message = old.type === 'node' ? ' 的默认启动引用已失效。请选择以后直接启动时使用的脚本，或确认移除：' :
+        ' 的引用已失效。请确认重新绑定或移除：';
+      messages.push(id + message + [choices, binding(id, null)].filter(Boolean).join(' 或 '));
     }
   }
 
   const used = new Set([...Object.keys(previous), ...Object.keys(services)]);
   for (const group of groups) {
-    if (Object.values(services).some(s => sameModule(s, group))) continue;
+    if ([...Object.values(services), ...unresolved].some(s => sameModule(s, group))) continue;
     let id = label(group.id) ? group.id : path.basename(group.modulePath === '.' ? root : group.modulePath);
     if (!label(id)) id = group.type;
     if (used.has(id)) id = id + '@' + group.modulePath;
@@ -62,7 +66,10 @@ export function selectServices(root, groups, previous, bindings, schema) {
     const idea = group.entries.filter(e => e.kind === 'idea-run');
     const candidates = idea.length ? idea : group.entries;
     if (candidates.length > 1) {
-      messages.push(group.modulePath + ' 有多个启动入口。请在请求中加入一个绑定：' + options(id, [{ ...group, entries: candidates }]));
+      const prompt = group.type === 'node'
+        ? ' 请选择默认启动脚本，以后直接启动 ' + id + ' 将使用所选脚本：' + candidates.map(e => e.script).join('、') + '。'
+        : ' 有多个启动入口。';
+      messages.push(group.modulePath + prompt + '请在请求中加入一个绑定：' + options(id, [{ ...group, entries: candidates }]));
       continue;
     }
     const service = ref(group, candidates[0]);
@@ -81,11 +88,4 @@ export function selectServices(root, groups, previous, bindings, schema) {
     removed: Object.keys(previous).filter(id => !Object.hasOwn(services, id)).sort(),
   };
   return { ids, services, changes };
-}
-
-// JSON.stringify 对整型键另行排序。逐项序列化以保持 v1 的 UTF-16 顺序。
-export function manifestText(ids, services) {
-  const rows = ids.map(id => '    ' + JSON.stringify(id) + ': ' +
-    JSON.stringify(services[id], null, 2).replaceAll('\n', '\n    '));
-  return '{\n  "schemaVersion": 1,\n  "services": {\n' + rows.join(',\n') + '\n  }\n}\n';
 }

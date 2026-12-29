@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { Diagnostic, inside, join, read, requireValue, stat } from '../runtime/files.mjs';
 
 const home = fileURLToPath(new URL('../', import.meta.url));
-const assets = ['files.mjs', 'discover.mjs', 'project.mjs', 'build.mjs', 'select-task.gradle', 'lifecycle.mjs', 'jar.mjs', 'posix.mjs', 'worker.mjs', 'windows.mjs', 'windows-job.cs', 'vendor/sax.cjs', 'vendor/LICENSE.md'];
+const assets = ['files.mjs', 'discover.mjs', 'project.mjs', 'manifest.mjs', 'build.mjs', 'select-task.gradle', 'lifecycle.mjs', 'jar.mjs', 'posix.mjs', 'worker.mjs', 'windows.mjs', 'windows-job.cs', 'vendor/sax.cjs', 'vendor/LICENSE.md'];
 const marker = '<!-- app-services-init:v1 ';
 const end = '<!-- /app-services-init -->';
 export const lf = text => text.replaceAll('\r\n', '\n');
@@ -13,6 +13,8 @@ const hash = text => createHash('sha256').update(lf(text)).digest('hex');
 
 // 已交付生成物的 LF 摘要，只允许原版配套文件自动升级。
 const previous = [
+  ['scripts/project.mjs', '3a4381d31a580fe3e5a32af28455da7307fcfbe35e216770ba01d5ef390eb079'],
+  ['scripts/discover.mjs', 'ef58eb95aa0415b35cba9f22c411f8aa3805bd97e6a22906e49d68ebac1c42d4'],
   ['scripts/project.mjs', '353adae618ce1777b161aae33b26451a8adf72cf4d1c6feee7ad4a5c2684e2ab'],
   ['scripts/discover.mjs', '4313af4f11cf856d3e9da2b9a2fc9e7197fd19c3bab4ffa881ba501c5bf9ebd7'],
   ['scripts/lifecycle.mjs', '153ecf34380dae3187be32316a0fe7128f1a62cf997315d5b18e909154188394'],

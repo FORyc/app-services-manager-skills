@@ -10,6 +10,8 @@
 
 > 编译 worker
 
+Node.js 服务有多个启动脚本时，初始化会请你选一个默认值。以后可以说“查看 worker 的启动模式”“以后默认用 dev:local 启动 worker”，也可以说“这次用 start 启动 worker”。已运行的服务会继续使用原模式，切换前先停止。
+
 ## 安装与接入
 
 在含有 `app-services-init/scripts/init.mjs` 的本仓库工作分支根目录运行以下命令。使用 Claude Code 时，将 `codex` 换成 `claude-code`。

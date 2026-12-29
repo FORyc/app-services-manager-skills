@@ -144,6 +144,7 @@ test('隔离分发、混合发现和工作树迁移，解析 IDEA、Maven、Grad
   assert.deepEqual(run(moved, 'list').map(s => s.id), ids);
   assert.deepEqual(run(moved, 'resolve', 'api').jvmArgs, ['-Dlocal=source value', '-ea', ...extra]);
   assert.deepEqual(run(moved, 'resolve', 'worker').jvmArgs, extra);
+  assert.deepEqual(run(moved, 'mode', '@team/web'), { id: '@team/web', defaultScript: 'dev', availableScripts: ['dev'], defaultValid: true });
   const web = run(moved, 'resolve', '@team/web');
   assert.equal(web.packageManager, 'pnpm');
   assert.equal(web.command, 'echo after');
@@ -293,12 +294,30 @@ test('同一目标并发及遗留锁重试后仅有完整生成物', async t => 
   assert.equal(run(root, 'resolve', 'web').entry.script, 'dev');
 });
 
+test('两个项目入口并发修改不同默认值，成功的写入不会丢失', async t => {
+  const { root, init } = setup(t);
+  const ids = ['first', 'second'];
+  for (const id of ids) pkg(root, id, id, { start: 'node app.js', 'queue:run': 'node queue.js' });
+  assert.equal(init().status, 'created');
+  const attempts = await Promise.allSettled(ids.map(id => promisify(execFile)(
+    process.execPath, [path.join(root, entry), 'mode', id, 'queue:run'])));
+  assert.ok(attempts.some(r => r.status === 'fulfilled'));
+  for (const [i, result] of attempts.entries()) {
+    if (result.status === 'rejected') {
+      assert.match(result.reason.stderr, /清单正在更新/);
+      run(root, 'mode', ids[i], 'queue:run');
+    }
+  }
+  assert.equal(init().status, 'unchanged');
+  for (const id of ids) assert.equal(run(root, 'mode', id).defaultScript, 'queue:run');
+});
+
 test('Windows 检出换行不触发刷新或改时间戳，人工说明与内容冲突仍保留', t => {
   const { root, init } = setup(t);
   pkg(root, '.', 'web', { dev: 'node .' });
   assert.equal(init().status, 'created');
   const doc = folder + '/SKILL.md';
-  write(root, doc, read(root, doc) + '\n团队说明，保留此行。\n');
+  write(root, doc, read(root, doc).replace(/^description: .*$/m, 'description: 团队自己的描述。') + '\n团队说明，保留此行。\n');
   const tree = path.join(root, folder);
   const files = fs.readdirSync(tree, { recursive: true }).map(name => path.join(tree, name))
     .filter(file => fs.statSync(file).isFile());
@@ -323,6 +342,7 @@ test('Windows 检出换行不触发刷新或改时间戳，人工说明与内容
   fs.unlinkSync(path.join(root, entry));
   boot(root, 'api', 'build.gradle.kts');
   assert.equal(init().status, 'updated');
+  assert.ok(read(root, doc).includes('description: 团队自己的描述。\r\n'));
   assert.ok(read(root, doc).endsWith('\r\n团队说明，保留此行。\r\n'));
 });
 

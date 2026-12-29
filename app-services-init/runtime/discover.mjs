@@ -136,6 +136,26 @@ function runnable(command) {
   return typeof command === 'string' && command.trim().length > 0;
 }
 
+function launchScripts(scripts) {
+  return Object.entries(scripts).filter(([name, command]) =>
+    label(name) && /^(?:dev|start|serve)(?::|$)/.test(name) && runnable(command) &&
+    !/\b(?:turbo(?:run)? (?:run )?|nx run-many\b|npm\b.* --workspaces\b|pnpm (?:-r|--recursive)\b|yarn workspaces foreach\b)/.test(command)
+  ).map(([name]) => name);
+}
+
+export function nodeMode(root, service, requested) {
+  requireValue(service.type === 'node', '启动模式只适用于 Node.js 服务。');
+  const pkg = nodePackage(root, service.modulePath);
+  requireValue(pkg, '找不到目标模块的 package.json，请核对清单中的模块目录。');
+  const scripts = pkg.scripts ?? {};
+  const valid = key => label(key) && !key.startsWith('-') && Object.hasOwn(scripts, key) && runnable(scripts[key]);
+  if (requested !== undefined) requireValue(valid(requested), '请在 ' + join(service.modulePath, 'package.json') + ' 的 scripts 中选择非空脚本，名称不能以短横线开头。');
+  const defaultScript = requested ?? service.entry.script;
+  const availableScripts = new Set(launchScripts(scripts));
+  if (valid(defaultScript)) availableScripts.add(defaultScript);
+  return { defaultScript, availableScripts: [...availableScripts].sort(), defaultValid: valid(defaultScript) };
+}
+
 export function discover(root, omit) {
   const groups = [];
   walk(root, '.', (dir, children) => {
@@ -146,10 +166,7 @@ export function discover(root, omit) {
     }
     if (names.has('package.json')) {
       const pkg = nodePackage(root, dir);
-      const entries = Object.entries(pkg.scripts ?? {}).filter(([name, command]) =>
-        label(name) && /^(?:dev|start|serve)(?::|$)/.test(name) && runnable(command) &&
-        !/\b(?:turbo(?:run)? (?:run )?|nx run-many\b|npm\b.* --workspaces\b|pnpm (?:-r|--recursive)\b|yarn workspaces foreach\b)/.test(command)
-      ).map(([script]) => ({ kind: 'package-script', script }));
+      const entries = launchScripts(pkg.scripts ?? {}).map(script => ({ kind: 'package-script', script }));
       if (entries.length) groups.push({ type: 'node', modulePath: dir, id: pkg.name, entries });
     }
   }, omit);

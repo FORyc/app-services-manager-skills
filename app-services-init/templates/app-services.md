@@ -1,6 +1,6 @@
 ---
 name: app-services
-description: 按服务名或项目相对目录补录服务，并按请求编译目标服务。支持列出、解析、查询状态和启停。
+description: 按服务名或项目相对目录补录服务，并按请求编译目标服务。支持列出、解析、查询状态和启停，可修改 Node 服务的默认启动模式或指定本次模式。
 ---
 
 <!-- app-services-init:v1 {{digest}} -->
@@ -30,11 +30,12 @@ Java 启动需要主类匹配的可执行 JAR。
 <!-- /if:spring-boot -->
 <!-- if:node -->
 Node.js 从当前包解析脚本正文及包管理器。
+`{{command}} mode 服务键` 查看默认启动脚本和可选键。“以后默认用 dev:local 启动”执行 `{{command}} mode 服务键 dev:local`。“这次用 dev:local 启动”执行 `{{command}} start 服务键 --mode dev:local`。把示例换成实际键。只有一个脚本时沿用它，多个且未选定时先询问以后直接启动应使用哪个。已运行时不重启，要应用新模式须先停止再启动。
 <!-- /if:node -->
 build 执行包的 build 脚本、Maven package 或 Gradle bootJar。构建日志写入标准错误。
 Maven 构建前须确认 IDE 和外部启动的本项目 Java 服务已停止。自动检查只覆盖当前清单中的受管 Java 服务。
 status 单查不依赖清单，全查按清单服务键排序。running 仅表示受管实例存活。unknown 带原因，退出码为 1。
-build、start 和 stop 至少指定一项，可连续给出多个服务键。按首次出现顺序执行，某项失败仍返回完整数组，退出码为 1。
+build、start 和 stop 至少指定一项，可连续给出多个服务键。以短横线开头的服务键可放在 -- 后面，如 start -- --mode。按首次出现顺序执行，某项失败仍返回完整数组，退出码为 1。
 启停按工作树和服务键隔离。started 表示启动进程度过观察期，业务就绪需另行确认。
 stop 可在清单或入口失效后停止受管进程树。解析结果可能包含本机参数。
 <!-- /app-services-init -->

@@ -50,6 +50,8 @@ $init = Join-Path $HOME '.agents/skills/app-services-init/scripts/init.mjs'
 
 [初始化 Schema](../app-services-init/references/init.schema.json) 的 `#/$defs/request`、`#/$defs/result` 定义输入输出。[服务清单 Schema](../app-services-init/references/services.schema.json)定义持久格式。[初始化流程](initialization-flow.md)列有发现范围和故障恢复方式。
 
+Node 服务的 `entry.script` 是唯一的默认启动脚本。查询 `mode` 返回服务键、`defaultScript`、`defaultValid` 和 `availableScripts`。候选包含该包原生发现的启动脚本和仍有效的默认脚本。用户也可以明确指定其他非空包脚本。失效默认可用 `mode 服务键 新脚本` 修复；以后不带选项的 `start` 沿用它。一次性 `--mode` 不写清单。两种设置都不切换正在运行的实例。
+
 ## 手工补录服务
 
 例如 `apps/worker/package.json` 已有 `queue:run` 脚本。将下面的 `worker` 项合并到项目级 `services.json` 现有的 `services` 对象中，保留其他服务。

@@ -5,7 +5,8 @@ import { fileURLToPath } from 'node:url';
 import { discover } from '../runtime/discover.mjs';
 import { Diagnostic, inside, join, json, matches, parseJson, read, relativeName, requireValue, stat } from '../runtime/files.mjs';
 import { canUpgrade, lf, managedDoc, outputs, publish } from './output.mjs';
-import { manifestText, selectServices } from './services.mjs';
+import { manifestText, withManifestLock } from '../runtime/manifest.mjs';
+import { selectServices } from './services.mjs';
 
 const home = fileURLToPath(new URL('../', import.meta.url));
 const schema = name => parseJson(read(home, 'references/' + name + '.schema.json'), name);
@@ -84,20 +85,11 @@ function initialize(request) {
   const first = prepare(root, skill, bindings);
   if (!first.edits?.size) return first.receipt;
   fs.mkdirSync(inside(root, parent), { recursive: true });
-  const lock = inside(root, join(parent, '.app-services-init.lock'));
-  try {
-    fs.mkdirSync(lock);
-  } catch (error) {
-    if (error.code !== 'EEXIST') throw error;
-    throw new Diagnostic('目标正在初始化，请稍后重试。如果上次进程已退出，请先检查暂存目录，再清理遗留的 .app-services-init.lock。');
-  }
-  try {
+  return withManifestLock(root, parent, () => {
     const next = prepare(root, skill, bindings);
     if (next.edits?.size) publish(root, skill, next.edits, next.created);
     return next.receipt;
-  } finally {
-    fs.rmdirSync(lock);
-  }
+  });
 }
 
 try {
