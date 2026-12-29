@@ -100,7 +100,7 @@ cases('初始化回执', ajv.getSchema('init#/$defs/result'), [
   ['错误状态使用成功回执形状', { ...created, status: 'error' }],
 ]);
 
-const markdown = ['README.md', 'docs/initialization-flow.md', 'docs/format-v1.md', skill];
+const markdown = ['README.md', 'docs/initialization-flow.md', 'docs/format-v1.md', skill, 'app-services-init/templates/app-services.md'];
 it('文本采用 UTF-8 无 BOM、LF 和末尾换行', () => {
   const files = [...markdown, ...['init.schema.json', 'services.schema.json', 'services.example.json']
     .map(name => references + name), 'package.json', 'package-lock.json', 'test/format.test.mjs'];

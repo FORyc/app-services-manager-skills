@@ -74,6 +74,36 @@ function run(root, ...args) {
 }
 const node = (modulePath, script) => ({ type: 'node', modulePath, entry: { kind: 'package-script', script } });
 
+test('安装副本的 Markdown 模板决定项目说明，渲染与工作树位置无关', t => {
+  const { installed, init, temp } = setup(t);
+  const file = 'templates/app-services.md';
+  const note = '默认请求为 `{}`。显式请求可写为 `{"bindings":{}}`。';
+  const template = read(installed, file).replace('# 本项目服务', '# 团队模板测试\n\n' + note);
+  write(installed, file, template);
+  for (const [host, skillDir] of [['codex', '.agents/skills'], ['claude', '.claude/skills']]) {
+    const docs = ['first', 'second'].map(name => {
+      const root = path.join(temp, host, name);
+      pkg(root, 'web', 'client', { 'queue:run': 'node worker.js' });
+      const request = { projectRoot: '.', bindings: { jobs: node('web', 'queue:run') } };
+      if (host === 'claude') boot(root, 'api', 'pom.xml');
+      assert.equal(init(request, { ASM_HOST: host }, root).status, 'created');
+      return read(root, skillDir + '/app-services/SKILL.md');
+    });
+    assert.equal(docs[0], docs[1]);
+    assert.ok(docs[0].includes(note));
+    assert.ok(docs[0].includes("node '" + skillDir + "/app-services/scripts/asm.mjs' list"));
+    assert.ok(docs[0].includes('Node.js 从当前包'));
+    assert.equal(docs[0].includes('Spring Boot 解析构建模块'), host === 'claude');
+  }
+  const fresh = path.join(temp, 'invalid');
+  pkg(fresh, '.', 'web', { start: 'node .' });
+  write(installed, file, template.replace('<!-- /if:node -->', ''));
+  assert.equal(init({ projectRoot: '.' }, {}, fresh).status, 'error');
+  fs.unlinkSync(path.join(installed, file));
+  assert.equal(init({ projectRoot: '.' }, {}, fresh).status, 'error');
+  assert.ok(!fs.existsSync(path.join(fresh, '.agents')));
+});
+
 test('隔离分发、混合发现和工作树迁移，解析 IDEA、Maven、Gradle、workspace 的实际参数', t => {
   const { temp, root, installed, init } = setup(t);
   boot(root, 'apps/api', 'pom.xml');
