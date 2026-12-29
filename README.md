@@ -12,7 +12,7 @@ npx skills add ./app-services-init -g -a codex
 
 切换到业务仓库根目录，在对应宿主中说“初始化本项目的服务管理”。将生成的 `.agents/skills/app-services/`（Codex）或 `.claude/skills/app-services/`（Claude Code）随业务代码提交。以后服务有变动时，说“刷新本项目的服务清单”。
 
-安装时，`npx` 调用的第三方工具 `skills` 1.12.2 要求 Node.js 22.20.0 或更高版本。安装完成后，初始化脚本和项目管理脚本使用 Node.js 20 或更高版本。等远程 `main` 包含完整实现后，可在任意目录把命令中的本地路径换成 `FORyc/app-services-manager-skills`。
+安装时，`npx` 调用的第三方工具 `skills` 1.12.2 要求 Node.js 22.20.0 或更高版本。安装完成后，初始化脚本和项目管理脚本使用 Node.js 20 或更高版本。开发机使用 Node.js 20 时，把上面命令中的 `skills` 换成 `skills@1.5.18`，即可用同一套 Node.js 安装、初始化和管理服务。等远程 `main` 包含完整实现后，可在任意目录把命令中的本地路径换成 `FORyc/app-services-manager-skills`。
 
 ## 能做什么
 
