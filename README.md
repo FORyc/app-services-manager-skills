@@ -1,43 +1,76 @@
 # ASM Skills
 
-把 [app-services-init](app-services-init/SKILL.md) 整个目录复制到宿主的用户技能目录，即可在任意项目里初始化服务清单。需要 Node.js 20 或更高版本。发行目录自带 XML 解析器 sax 1.4.3 及其[许可证](app-services-init/runtime/vendor/LICENSE.md)。初始化器和生成物均可离线使用。列出和解析服务只需要 Node.js，实际启动需要对应的项目工具链。
+每位开发者只需安装一次用户级 `app-services-init`，就能在 Codex 或 Claude Code 中为每个业务仓库生成团队共享的项目级 `app-services`，管理 Spring Boot 和 Node.js 服务。
 
-## 在项目里使用
+## 能做什么
 
-以下 PowerShell 命令从目标项目根运行，假设用户级 Skill 装在 Codex 默认目录。标准输入传 JSON，避免 shell 更改引号。
+| 功能 | 在项目中的用法 |
+|---|---|
+| 发现与刷新 | 识别 Maven、Gradle、共享 IDEA 启动配置和 Node.js 包脚本。刷新保留有效的服务键、已选入口、JVM 参数和生成段外的团队说明；遇到歧义或手改冲突会提示。 |
+| 列出与解析 | `list` 列出服务键，`resolve api` 查看该服务当前使用的模块、入口和参数。 |
+| 只读状态 | `status api` 查单项，`status` 查清单全部服务。`running` 表示受管进程存活，业务就绪需另行确认；无法核实时返回 `unknown` 和原因。 |
+| 启动与停止 | `start api`、`stop api` 操作单项，也可传入多个服务键。批量操作按输入顺序去重，一项失败仍处理后续项。实例按真实工作树和服务键隔离。 |
+| 应用 JVM 参数 | Java 启动时把源 VM 参数和清单中的 `jvmArgs` 逐项传给业务 JVM，保留顺序、重复项和内嵌空格。 |
+
+## 安装用户级 Skill
+
+准备 Node.js 20 或更高版本。**在包含 `app-services-init/scripts/init.mjs` 的本 Skills 仓库工作副本或解压根目录**运行下方对应系统的命令，复制整个 `app-services-init` 文件夹。按宿主选择第一行的目录值。
+
+| 宿主 | 目录值 | 安装后的初始化入口 |
+|---|---|---|
+| Codex | `.agents/skills` | `~/.agents/skills/app-services-init/scripts/init.mjs` |
+| Claude Code | `.claude/skills` | `~/.claude/skills/app-services-init/scripts/init.mjs` |
+
+**Windows PowerShell**
 
 ~~~powershell
-$init = Join-Path $HOME '.agents/skills/app-services-init/scripts/init.mjs'
-'{"projectRoot":".","skillDir":".agents/skills"}' | node $init
-node .agents/skills/app-services/scripts/asm.mjs list
-node .agents/skills/app-services/scripts/asm.mjs resolve api
-node .agents/skills/app-services/scripts/asm.mjs status
-node .agents/skills/app-services/scripts/asm.mjs status api
-node .agents/skills/app-services/scripts/asm.mjs start api web
-node .agents/skills/app-services/scripts/asm.mjs stop api web
+$skillsDir = '.agents/skills'  # Claude Code 改为 '.claude/skills'
+$dest = Join-Path $HOME $skillsDir
+New-Item -ItemType Directory -Force -Path $dest | Out-Null
+Copy-Item -LiteralPath ./app-services-init -Destination $dest -Recurse -Force
 ~~~
 
-`resolve`、`start`、`stop` 的参数都是 `list` 返回的服务键。将生成的整个项目级 `app-services` 目录随项目提交，换工作树后可直接使用。Claude Code 的用户目录和项目目录均使用 `.claude/skills`。
-
-[初始化流程](docs/initialization-flow.md)说明扫描范围、冲突处理和运行边界。[v1 格式](docs/format-v1.md)给出请求、选择、回执与 JVM 参数约定。
-
-## 当前功能
-
-用户级 Skill 发现、初始化和刷新服务，升级已有项目入口，并在歧义或冲突时返回候选。项目级 Skill 支持 `list`、`resolve`、`status`、`start` 和 `stop`。Node.js 使用模块脚本和包管理器。Java 使用已构建的匹配 JAR，将附加 JVM 参数逐项传给应用。
-
-`status` 按清单顺序（服务键升序）返回全部受管状态，`status api` 单查工作树中的实例。`running` 只确认存活，`not_running` 是正常结果，`unknown` 附原因并令命令退出码为 1。批量启停按输入顺序去重，某项失败仍处理其余项，返回完整数组。
-
-Windows 使用系统作业对象。Linux/macOS 使用独立进程组和本机 Unix 套接字。`started` 仅确认启动进程经过 1.5 秒观察期。停止会先请求正常退出，再清理受管进程树。
-
-## 开发校验
-
-在本仓根目录运行。开发依赖用于格式回归，业务项目无需安装。
+**macOS / Linux shell**
 
 ~~~sh
-npm ci
-npm test
+skillsDir='.agents/skills'  # Claude Code 改为 '.claude/skills'
+mkdir -p "$HOME/$skillsDir"
+cp -R ./app-services-init "$HOME/$skillsDir/"
 ~~~
 
-[格式测试](test/format.test.mjs)使用 Ajv Draft 2020-12 校验两份 Schema，并检查元数据、编码及文档链接。[入口测试](test/init.test.mjs)在临时工作树运行真实初始化器和生成的服务解析命令。
+## 接入业务项目
 
-[真实启停回归](test/lifecycle.test.mjs)通过生成的 CLI 启停临时 npm 和 Java 应用。可单独运行 `node --test test/lifecycle.test.mjs`。Java 用例使用 `JAVA_HOME` 或 PATH 中的 `java`、`javac` 和 `jar`。迁移用例从本地 Git 历史读取 `ba7934a`。
+**切换到业务项目根目录**，在宿主中说“初始化本项目的服务管理”。以后服务有变动时，说“刷新本项目的服务清单”。也可以在同一终端沿用安装时选定的 `skillsDir`，直接运行初始化器并用 `list` 核验结果。
+
+**Windows PowerShell**
+
+~~~powershell
+@{ projectRoot = '.'; skillDir = $skillsDir } | ConvertTo-Json -Compress | node "$HOME/$skillsDir/app-services-init/scripts/init.mjs"
+$asm = "./$skillsDir/app-services/scripts/asm.mjs"
+node "$asm" list
+~~~
+
+**macOS / Linux shell**
+
+~~~sh
+printf '{"projectRoot":".","skillDir":"%s"}\n' "$skillsDir" | node "$HOME/$skillsDir/app-services-init/scripts/init.mjs"
+asm="./$skillsDir/app-services/scripts/asm.mjs"
+node "$asm" list
+~~~
+
+重复执行同一初始化命令即可刷新。生成物位于业务仓库的 `.agents/skills/app-services/` 或 `.claude/skills/app-services/`。将整个目录随业务代码提交，团队成员检出后即可使用其中的服务清单和项目命令。
+
+在业务项目根继续运行以下命令，将 `api`、`web` 换成 `list` 列出的服务键：
+
+~~~sh
+node "$asm" resolve api
+node "$asm" status
+node "$asm" start api web
+node "$asm" stop api web
+~~~
+
+实际启动 Node.js 服务需要项目的包管理器和依赖；Java 服务需要 JDK 的 `java`、`jar` 和已构建的匹配可执行 JAR。初始化与启动均不会代为构建项目。详情见[发现与运行条件](docs/initialization-flow.md)、[清单格式与参数](docs/format-v1.md)。
+
+## 开发与许可
+
+在本 Skills 仓库根目录运行 `npm ci` 和 `npm test`。开发依赖仅用于仓库测试，安装和使用 Skill 可直接复制目录。项目采用 [Apache License 2.0](LICENSE)，随附的 XML 解析器 sax 使用[其自身的许可证](app-services-init/runtime/vendor/LICENSE.md)。
