@@ -21,8 +21,11 @@ npx skills add ./app-services-init -g -a codex
 | 发现与刷新 | 识别 Maven、Gradle、共享 IDEA 启动配置和 Node.js 包脚本。刷新时保留有效的服务键、已选入口、JVM 参数和生成段外的团队说明。遇到歧义或手改冲突时会提示。 |
 | 列出与解析 | `list` 列出服务键，`resolve api` 查看该服务当前使用的模块、入口和参数。 |
 | 只读状态 | `status api` 查单项，`status` 查清单全部服务。`running` 表示受管进程存活，业务就绪需另行确认。`not_running` 表示当前工作树中该服务没有运行中的受管实例。无法核实时返回 `unknown` 并说明原因。 |
+| 构建 | `build api web` 依次执行模块的 Maven `package`、Gradle `bootJar` 或 Node.js 包的 `build` 脚本。构建成功后可单独执行 `start`。 |
 | 启动与停止 | `start api`、`stop api` 操作单项，也可传入多个服务键。批量操作按输入顺序去重，一项失败仍处理后续项。实例按真实工作树和服务键隔离。 |
 | 应用 JVM 参数 | 在项目级 `services.json` 的 `services.<id>.jvmArgs` 中填写附加参数。启动时，这些参数接在源 VM 参数之后，按顺序逐项传给实际运行服务的 Java 进程，保留重复项和参数内的空格。 |
+
+漏掉服务时，可在项目级 `services.json` 的 `services` 对象补入入口，或让初始化器接收 `bindings`。见[手工补录示例](docs/format-v1.md)。
 
 业务服务沿用项目自己的运行环境。服务需要旧版 Node.js 时，将业务用的 Node.js 和配套包管理器放在当前终端的 `PATH` 最前面，备好项目依赖，再用 Node.js 20+ 的绝对路径运行项目的 `scripts/asm.mjs`。例如，在业务仓库根目录用 PowerShell 启动 Codex 项目的服务时，可将下例中的路径和服务键换成实际值。
 

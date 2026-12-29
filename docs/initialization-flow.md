@@ -29,6 +29,7 @@
 | `list` | 核验清单引用，列出服务键、类型和模块。 |
 | `resolve <服务键>` | 从当前工作树解析主类与 JVM 参数，或包管理器与脚本正文。 |
 | `status [服务键]` | 单查返回对象，全查仅取清单键，按 UTF-16 升序返回数组。查询不执行服务发现或修复。 |
+| `build <服务键...>` | 在选定模块执行原生构建，按输入顺序返回结果。 |
 | `start <服务键...>` | 启动所选入口。若同一工作树已管理该服务，返回 `already_running`。 |
 | `stop <服务键...>` | 验证本机受管实例并等待退出。已退出返回 `not_running`。清单、源码或产物失效后仍可停止。 |
 
@@ -38,7 +39,11 @@
 
 Node.js 使用模块的实际工作目录和包管理器执行 `run <脚本名>`。项目依赖须已就绪。Windows 支持 `.exe` 和常见 `.cmd`、`.bat` 包装器，脚本名可以含中文、空格、冒号。带 shell 控制符的批处理脚本名需建立简单别名。
 
-Java 从 `JAVA_HOME/bin` 或 PATH 查找项目所需的 JDK 工具 `java`、`jar`。Maven 只检查模块 `target`，Gradle 只检查 `build/libs`。普通可执行 JAR 的 `Main-Class` 和类文件必须匹配。Spring Boot 打包产物需要 Boot 启动器、匹配的 `Start-Class` 及应用类。多个匹配返回歧义，请移走过期版本。缺少产物时，先确认项目没有运行中的 Java 服务，再按项目流程执行所选 Maven 模块的 `package`；Gradle 模块执行 `bootJar`。初始化器和 `start` 均不会代为构建。
+Java 从 `JAVA_HOME/bin` 或 PATH 查找项目所需的 JDK 工具 `java`、`jar`。Maven 只检查模块 `target`，Gradle 只检查 `build/libs`。普通可执行 JAR 的 `Main-Class` 和类文件必须匹配。Spring Boot 打包产物需要 Boot 启动器、匹配的 `Start-Class` 及应用类。多个匹配返回歧义，请移走过期版本。缺少产物时，先确认项目没有运行中的 Java 服务，再按项目流程执行所选 Maven 模块的 `package`；Gradle 模块执行 `bootJar`。也可以显式执行 `build 服务键 [其他服务键...]`。初始化器和 `start` 均不会代为构建。
+
+构建在前台按键去重并依次执行。单项返回对象，多参数返回数组，成功为 `built`，失败为 `error` 并附原因。任一失败退出码为 1，后续项继续。原生工具输出在标准错误，标准输出保留给 JSON。Node 在包目录运行其包管理器的 `run build`，依赖由项目准备。Java 优先采用模块或祖先目录的项目包装器，其次使用 PATH 上的工具。Maven 对标准 `modules` 声明的 reactor 使用 `-pl` 和 `-am` 打包目标及上游。Gradle 按实际构建文件选择模块的 `bootJar` 任务。共享 IDEA 所属模块有多个构建文件时，请改选明确的构建模块入口。工具依赖、仓库访问和产物由项目构建配置决定。
+
+Maven 前请先确认 IDE 或外部启动的本项目 Java 服务已停止。脚本只读核对当前清单的受管 Java 服务，遇到运行中或状态不明的实例时只报告已完成的静态入口检查。请处理该实例后重试，构建后按需手动重启。
 
 ## 本机实例与停止
 

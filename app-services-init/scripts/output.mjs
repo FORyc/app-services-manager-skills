@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { Diagnostic, inside, join, read, requireValue, stat } from '../runtime/files.mjs';
 
 const home = fileURLToPath(new URL('../', import.meta.url));
-const assets = ['files.mjs', 'discover.mjs', 'project.mjs', 'lifecycle.mjs', 'jar.mjs', 'posix.mjs', 'worker.mjs', 'windows.mjs', 'windows-job.cs', 'vendor/sax.cjs', 'vendor/LICENSE.md'];
+const assets = ['files.mjs', 'discover.mjs', 'project.mjs', 'build.mjs', 'select-task.gradle', 'lifecycle.mjs', 'jar.mjs', 'posix.mjs', 'worker.mjs', 'windows.mjs', 'windows-job.cs', 'vendor/sax.cjs', 'vendor/LICENSE.md'];
 const marker = '<!-- app-services-init:v1 ';
 const end = '<!-- /app-services-init -->';
 export const lf = text => text.replaceAll('\r\n', '\n');
@@ -13,6 +13,9 @@ const hash = text => createHash('sha256').update(lf(text)).digest('hex');
 
 // 已交付生成物的 LF 摘要，只允许原版配套文件自动升级。
 const previous = [
+  ['scripts/project.mjs', '353adae618ce1777b161aae33b26451a8adf72cf4d1c6feee7ad4a5c2684e2ab'],
+  ['scripts/discover.mjs', '4313af4f11cf856d3e9da2b9a2fc9e7197fd19c3bab4ffa881ba501c5bf9ebd7'],
+  ['scripts/lifecycle.mjs', '153ecf34380dae3187be32316a0fe7128f1a62cf997315d5b18e909154188394'],
   ['scripts/project.mjs', '978ba06920ec0020aa630a09d6fbba033351f9ed260e01ebcfdef615ea5a5fb3'],
   ['scripts/discover.mjs', 'd4f93cc29d51d96cecd2ca42f18b2bbc7001bc0e6349fc3675a555d8ad273a0d'],
   ['scripts/windows-job.cs', 'c6d7ba2a4d74ba004c2e4bf05951d5949ba64f464d67c9ac234d63b084313e16'],
@@ -31,13 +34,14 @@ export const canUpgrade = (name, content) => {
 function section(skill, services) {
   const command = "node '" + skill.replaceAll("'", "'\\''") + "/scripts/asm.mjs'";
   const types = new Set(Object.values(services).map(s => s.type));
-  const lines = ['# 本项目服务', '', '在仓库根目录列出服务，或按服务键解析、启动和停止。将“服务键”替换为列表中的名称。', '',
-    '~~~sh', command + ' list', command + ' status', command + ' status "服务键"', command + ' resolve "服务键"', command + ' start "服务键"', command + ' stop "服务键"', '~~~', ''];
+  const lines = ['# 本项目服务', '', '在仓库根目录列出服务，或按服务键解析、构建、启动和停止。将“服务键”替换为列表中的名称。', '',
+    '~~~sh', command + ' list', command + ' status', command + ' status "服务键"', command + ' resolve "服务键"', command + ' build "服务键"', command + ' start "服务键"', command + ' stop "服务键"', '~~~', ''];
   if (types.has('spring-boot')) lines.push('Spring Boot 解析构建模块或共享 IDEA 配置。services.json 的 jvmArgs 逐项追加到源参数之后。',
-    'Java 需要已构建且主类匹配的可执行 JAR；Maven 构建前先确认项目没有运行中的 Java 服务。');
+    'Java 启动需要主类匹配的可执行 JAR。Maven 构建前须同时确认 IDE 和外部启动的本项目 Java 服务已停止。自动检查只覆盖当前清单中的受管 Java 服务。');
   if (types.has('node')) lines.push('Node.js 从当前包解析脚本正文及包管理器。');
-  lines.push('status 单查不依赖清单，全查按清单服务键排序。running 仅表示受管实例存活。unknown 带原因，退出码为 1。',
-    'start 和 stop 至少指定一项，可连续给出多个服务键。按首次出现顺序执行，某项失败仍返回完整数组，退出码为 1。',
+  lines.push('漏检时可在 services.json 的 services 对象中补入原生入口，运行 list 和 resolve 核对。刷新会保留有效项。',
+    'build 执行包的 build 脚本、Maven package 或 Gradle bootJar。构建日志写入标准错误。', 'status 单查不依赖清单，全查按清单服务键排序。running 仅表示受管实例存活。unknown 带原因，退出码为 1。',
+    'build、start 和 stop 至少指定一项，可连续给出多个服务键。按首次出现顺序执行，某项失败仍返回完整数组，退出码为 1。',
     '启停按工作树和服务键隔离。started 表示启动进程度过观察期，业务就绪需另行确认。',
     'stop 可在清单或入口失效后停止受管进程树。解析结果可能包含本机参数。');
   const body = lines.join('\n') + '\n';
@@ -46,7 +50,7 @@ function section(skill, services) {
 
 export function managedDoc(existing, skill, services) {
   const block = section(skill, services);
-  const description = '列出和解析当前工作树服务，启动或停止指定服务。';
+  const description = '列出和解析当前工作树服务，构建、启动或停止指定服务。';
   if (existing === undefined) return '---\nname: app-services\ndescription: ' + description + '\n---\n\n' +
     block + '\n\n<!-- 可在此补充团队说明。 -->\n';
   const start = existing.indexOf(marker);
@@ -58,7 +62,7 @@ export function managedDoc(existing, skill, services) {
   requireValue(valid, '同名 Skill 或生成段已人工修改，请先移走同名目录，或恢复生成段并把团队说明放在标记外。', 'needs_input');
   if (lf(existing.slice(start, stop + end.length)) === block) return existing;
   const prefix = existing.slice(0, start).replace(
-    /^(---\r?\nname: app-services\r?\ndescription: )列出当前工作树服务，解析选定服务的入口和参数。(?=\r?\n---)/,
+    /^(---\r?\nname: app-services\r?\ndescription: )(?:列出当前工作树服务，解析选定服务的入口和参数。|列出和解析当前工作树服务，启动或停止指定服务。)(?=\r?\n---)/,
     '$1' + description);
   return prefix + block + existing.slice(stop + end.length);
 }

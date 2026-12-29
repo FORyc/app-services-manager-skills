@@ -191,6 +191,14 @@ for (const kind of ['Maven', 'Gradle', 'IDEA']) {
       put(root, manifest, data);
     }
     assert.equal((await command(root, 'start', 'api')).status, 'started');
+    if (kind === 'Maven') {
+      data.services.second = data.services.api;
+      put(root, manifest, data);
+      const report = await command(root, 'build', 'second').catch(e => JSON.parse(e.stdout));
+      assert.equal(report.status, 'error');
+      assert.match(report.reason, /api running/);
+      assert.match(report.reason, /静态.*手动重启/);
+    }
     const output = kind === 'IDEA' ? 'observed' : 'api/observed';
     await eventually(() => fs.existsSync(path.join(root, output)));
     const [pidText, effective, ...observed] = read(root, output).trimEnd().split(/\r?\n/);
@@ -208,11 +216,10 @@ for (const kind of ['Maven', 'Gradle', 'IDEA']) {
   });
 }
 
-test('从 ba7934a 公开初始化器生成并升级 CRLF 项目，保留说明并保护手改脚本', async t => {
+for (const base of ['ba7934a', 'e1cbfad']) test('从 ' + base + ' 公开初始化器升级 CRLF 项目并保护手改脚本', async t => {
   const root = fixture(t);
-  const base = 'ba7934a';
   const files = spawnSync('git', ['ls-tree', '-r', '--name-only', base, 'app-services-init'], { cwd: repo, encoding: 'utf8' });
-  if (files.status !== 0) return t.skip('迁移回归需要 Git 历史中的 ba7934a');
+  if (files.status !== 0) return t.skip('迁移回归需要 Git 历史中的 ' + base);
   const old = path.join(fixture(t), 'installed');
   for (const item of files.stdout.trimEnd().split(/\r?\n/)) {
     put(old, item, execFileSync('git', ['show', base + ':' + item], { cwd: repo, encoding: 'utf8' }));
@@ -236,6 +243,9 @@ test('从 ba7934a 公开初始化器生成并升级 CRLF 项目，保留说明�
   assert.ok(read(root, skill + '/SKILL.md').endsWith('团队指引\r\n'));
   assert.ok(read(root, skill + '/SKILL.md').includes('stop "服务键"'));
   assert.equal((await command(root, 'resolve', 'chosen')).jvmArgs[0], '-Dname=本地 测试');
+  put(root, 'mvnw' + (win ? '.cmd' : ''), win ? '@exit /b 0\r\n' : '#!/bin/sh\nexit 0\n');
+  fs.chmodSync(path.join(root, 'mvnw' + (win ? '.cmd' : '')), 0o755);
+  assert.equal((await command(root, 'build', 'chosen')).status, 'built');
   assert.equal((await initialize(root)).status, 'unchanged');
 });
 
@@ -387,4 +397,63 @@ test('批量启动隔离无关坏 POM，保留 IDEA 同主类消歧', { skip: !h
   put(root, 'other/catalog/pom.xml', pom);
   put(root, 'other/catalog/src/main/java/demo/Api.java', javaSource);
   await assert.rejects(command(root, 'resolve', 'catalog'), e => /已失效/.test(e.stderr));
+});
+
+test('补录未自动识别的包脚本，批量构建按顺序隔离失败且不重复', async t => {
+  const root = fixture(t);
+  const dir = 'apps/worker space';
+  const worker = { type: 'node', modulePath: dir, entry: { kind: 'package-script', script: 'queue:run' } };
+  put(root, dir + '/package.json', { scripts: { 'queue:run': 'node queue.cjs', build: 'node compile.cjs' } });
+  put(root, dir + '/compile.cjs', "console.log('原生构建日志');require('fs').appendFileSync('compiled','1')");
+  put(root, 'bad/package.json', { name: 'bad', scripts: { start: 'node app.cjs', build: 'node -e "process.exit(23)"' } });
+  put(root, 'empty/package.json', { name: 'empty', scripts: { dev: 'node app.cjs' } });
+  const { stdout } = await exec(process.execPath, [init, JSON.stringify({ projectRoot: root, skillDir: '.agents/skills', bindings: { worker } })]);
+  assert.equal(JSON.parse(stdout).status, 'created');
+  assert.equal((await initialize(root)).status, 'unchanged');
+  assert.equal((await command(root, 'resolve', 'worker')).entry.script, 'queue:run');
+  assert.ok((await command(root, 'list')).some(row => row.id === 'worker'));
+  await assert.rejects(command(root, 'build'), e => /用法/.test(e.stderr));
+  await assert.rejects(command(root, 'build', 'empty', 'bad', 'missing', 'worker', 'worker'), e => {
+    const rows = JSON.parse(e.stdout);
+    assert.deepEqual(rows.map(r => r.id), ['empty', 'bad', 'missing', 'worker']);
+    assert.match(rows[0].reason, /scripts.build/);
+    assert.match(rows[1].reason, /退出码 23/);
+    assert.match(rows[2].reason, /未知/);
+    assert.deepEqual(rows[3], { id: 'worker', status: 'built' });
+    assert.match(e.stderr, /原生构建日志/);
+    return e.code === 1;
+  });
+  assert.equal(read(root, dir + '/compiled'), '1');
+});
+
+test('选定 IDEA 的 Maven reactor 与 Gradle 包装器在含空格的模块路径构建', async t => {
+  const root = fixture(t);
+  const dir = 'suite/app one';
+  put(root, 'pom.xml', '<project><packaging>pom</packaging><modules><module>suite/app one</module></modules></project>');
+  put(root, dir + '/pom.xml', '<project><artifactId>api</artifactId></project>');
+  put(root, dir + '/src/main/java/demo/Api.java', javaSource);
+  put(root, '.run/api.xml', '<configuration type="Application" name="App"><option name="MAIN_CLASS_NAME" value="demo.Api"/></configuration>');
+  const wrappers = win ? ['mvnw.cmd', 'gradlew.bat'] : ['mvnw', 'gradlew'];
+  put(root, 'record.cjs', "require('fs').writeFileSync('args.json', JSON.stringify(process.argv.slice(2)))");
+  for (const wrapper of wrappers) {
+    const record = win ? '@node "%~dp0record.cjs" %*\r\n' : '#!/bin/sh\nexec node "$(dirname "$0")/record.cjs" "$@"\n';
+    put(root, wrapper, record);
+    fs.chmodSync(path.join(root, wrapper), 0o755);
+  }
+  await initialize(root);
+  assert.equal(readJson(root, manifest).services.api.entry.kind, 'idea-run');
+  assert.equal((await command(root, 'build', 'api')).status, 'built');
+  assert.deepEqual(readJson(root, 'args.json'), ['-pl', './suite/app one', '-am', 'package']);
+  if (win) {
+    fs.unlinkSync(path.join(root, 'args.json'));
+    fs.unlinkSync(path.join(root, skill, 'scripts/windows-job.cs'));
+    await assert.rejects(command(root, 'build', 'api'), e => /unknown/.test(JSON.parse(e.stdout).reason));
+    assert.ok(!fs.existsSync(path.join(root, 'args.json')));
+    assert.equal((await initialize(root)).status, 'updated');
+  }
+  put(root, dir + '/build.gradle', 'plugins {}');
+  await assert.rejects(command(root, 'build', 'api'), e => /唯一的构建文件/.test(e.stdout));
+  fs.unlinkSync(path.join(root, dir, 'pom.xml'));
+  assert.equal((await command(root, 'build', 'api')).status, 'built');
+  assert.deepEqual(readJson(root, dir + '/args.json'), ['--init-script', path.join(root, skill, 'scripts/select-task.gradle'), 'bootJar']);
 });

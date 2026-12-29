@@ -1,5 +1,6 @@
 import { bootModule, discover, resolveService } from './discover.mjs';
 import { Diagnostic, join, json, label, matches, parseJson, read, requireValue } from './files.mjs';
+import { buildService } from './build.mjs';
 import { control, serviceStatuses } from './lifecycle.mjs';
 
 export function manifestAt(root, file, schema) {
@@ -14,8 +15,8 @@ export async function runProject(root, skill, args) {
     const batch = keys.length > 1;
     const changing = action === 'start' || action === 'stop';
     requireValue((action === 'list' && !keys.length) || (action === 'resolve' && keys.length === 1) ||
-      (action === 'status' && keys.length <= 1) || (changing && keys.length),
-      '用法：list、resolve 服务键、status [服务键]、start|stop 服务键 [其他服务键...]');
+      (action === 'status' && keys.length <= 1) || ((changing || action === 'build') && keys.length),
+      '用法：list、resolve 服务键、status [服务键]、build|start|stop 服务键 [其他服务键...]');
     let services, schema;
     function loadServices() {
       if (!services) {
@@ -53,10 +54,11 @@ export async function runProject(root, skill, args) {
           if (batch) requireValue(matches({ schemaVersion: 1, services: { [id]: item } }, schema, schema.$defs), '服务定义不符合 v1 格式。');
           const groups = item.entry.kind === 'boot-module' ? [bootModule(root, item.modulePath)] : undefined;
           const resolved = resolveService(root, item, groups, action, skill);
-          results.push(changing ? await control(root, action, id, resolved) : { id, ...resolved });
+          if (action === 'build') results.push(await buildService(root, id, resolved, services));
+          else results.push(changing ? await control(root, action, id, resolved) : { id, ...resolved });
         }
       } catch (error) {
-        if (!batch) throw error;
+        if (!batch && action !== 'build') throw error;
         process.exitCode = 1;
         results.push({ id, status: 'error', reason: error instanceof Diagnostic ? error.message : '服务操作失败，请检查项目配置和本机权限。' });
       }

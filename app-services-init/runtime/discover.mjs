@@ -21,7 +21,7 @@ function walk(root, dir, visit, omit) {
   }
 }
 
-function xml(source, file) {
+export function xml(source, file) {
   const stack = [{ children: [] }];
   try {
     const parser = sax.parser(true);
@@ -241,6 +241,7 @@ export function resolveService(root, service, groups, action, omit) {
   if (type === 'node') {
     const scripts = nodePackage(root, modulePath)?.scripts ?? {};
     if (!Object.hasOwn(scripts, entry.script) || !runnable(scripts[entry.script])) stale();
+    if (action === 'build') requireValue(runnable(scripts.build), '请在 ' + join(modulePath, 'package.json') + ' 中配置非空 scripts.build。');
     return { type, modulePath, entry, packageManager: manager(root, modulePath), command: scripts[entry.script] };
   }
   let mainClass;

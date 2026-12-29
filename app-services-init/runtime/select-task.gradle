@@ -1,0 +1,8 @@
+// 通过 Gradle 本身解析的模块目录选定任务，兼容 settings 中的 projectDir 映射。
+gradle.projectsLoaded {
+    if (gradle.parent != null) return
+    def file = new File(System.getenv('ASM_BUILD_FILE')).canonicalFile
+    def matches = gradle.rootProject.allprojects.findAll { it.buildFile.canonicalFile == file }
+    if (matches.size() != 1) throw new GradleException('无法按所选构建文件定位唯一的 Gradle 模块。')
+    gradle.startParameter.setTaskNames([matches.first().path == ':' ? ':bootJar' : matches.first().path + ':bootJar'])
+}

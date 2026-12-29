@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { Diagnostic, inside, join, label, requireValue, stat } from './files.mjs';
 
-function executable(name, extensions) {
+export function executable(name, extensions) {
   for (const dir of (process.env.PATH ?? '').split(path.delimiter)) {
     const base = dir.replace(/^"|"$/g, '');
     if (!path.isAbsolute(base)) continue;

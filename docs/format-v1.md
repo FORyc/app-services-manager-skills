@@ -49,3 +49,28 @@ $init = Join-Path $HOME '.agents/skills/app-services-init/scripts/init.mjs'
 构建模块读取本模块 Maven Boot 插件 `configuration/jvmArguments` 或属性 `spring-boot.run.jvmArguments`，以及常见 Gradle `bootRun` 块内的字面量 `jvmArgs`。使用 JAR 启动时，构建文件本身不会运行。父 POM、Profile、外部 Gradle 脚本和动态配置不能作为静态参数来源；这些设置可明确写入清单或选定共享 IDEA 入口。选定 IDEA 时采用该配置自己的 VM 参数。初始化不把源环境值或命令复制进共享清单。`resolve` 的参数和脚本输出供本机查看。
 
 [初始化 Schema](../app-services-init/references/init.schema.json) 的 `#/$defs/request`、`#/$defs/result` 定义输入输出。[服务清单 Schema](../app-services-init/references/services.schema.json)定义持久格式。[初始化流程](initialization-flow.md)列有发现范围和故障恢复方式。
+
+## 手工补录服务
+
+例如 `apps/worker/package.json` 已有 `queue:run` 脚本。将下面的 `worker` 项合并到项目级 `services.json` 现有的 `services` 对象中，保留其他服务。
+
+~~~json
+{
+  "schemaVersion": 1,
+  "services": {
+    "worker": {
+      "type": "node",
+      "modulePath": "apps/worker",
+      "entry": { "kind": "package-script", "script": "queue:run" }
+    }
+  }
+}
+~~~
+
+首次还没有清单时，可让宿主把下面的请求交给初始化器。运行项目入口的 `list` 和 `resolve worker` 即可核对，刷新会保留仍有效的手工入口。
+
+~~~json
+{"projectRoot":".","bindings":{"worker":{"type":"node","modulePath":"apps/worker","entry":{"kind":"package-script","script":"queue:run"}}}}
+~~~
+
+Spring Boot 项使用 `"type":"spring-boot"` 和实际模块的 `modulePath`。模块入口可写为 `{"kind":"boot-module","buildFile":"pom.xml","mainClass":"demo.Worker"}`，Gradle 对应 `build.gradle` 或 `build.gradle.kts`。共享 IDEA 入口可写为 `{"kind":"idea-run","file":".run/worker.xml","name":"Worker"}`。模块和启动类仍须能从项目静态解析，清单只引用已有入口。
