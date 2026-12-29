@@ -13,6 +13,8 @@ const hash = text => createHash('sha256').update(lf(text)).digest('hex');
 
 // 已交付生成物的 LF 摘要，只允许原版配套文件自动升级。
 const previous = [
+  ['scripts/lifecycle.mjs', 'dc4c532b0e1a923f21226216bfb9f4031a9a56ccef9d4b8aa99a86f55f9426be'],
+  ['scripts/discover.mjs', 'e10fa5c0e4e72bf2aee0731ef40c46e65f83b14ef69a2de321465d42499472a1'],
   ['scripts/project.mjs', '3a4381d31a580fe3e5a32af28455da7307fcfbe35e216770ba01d5ef390eb079'],
   ['scripts/discover.mjs', 'ef58eb95aa0415b35cba9f22c411f8aa3805bd97e6a22906e49d68ebac1c42d4'],
   ['scripts/project.mjs', '353adae618ce1777b161aae33b26451a8adf72cf4d1c6feee7ad4a5c2684e2ab'],

@@ -10,7 +10,8 @@
 ## 服务从哪里来
 
 - **Spring Boot**。递归查找实际存在的 Maven、Gradle 或 Gradle Kotlin DSL 模块，包括根模块。以标准 `src/main/java`、`src/main/kotlin` 下可静态识别的 Boot 应用和 main 为依据。Maven 的 `pom` 聚合模块和没有启动类的库不生成服务。构建文件仅作为项目原生入口引用，扫描期间不运行构建脚本。
-- **共享 IDEA**。读取根目录 `.run/*.xml` 和 `.idea/runConfigurations/*.xml` 中的 Spring Boot 或 Application 配置，按主类归属到构建模块。重名主类尝试结合 IDEA 模块名消歧。新服务优先采用唯一匹配的共享运行配置。多个配置用回执中给出的绑定选择。个人工作区不参与扫描。
+- **Java 服务键**。新基础键优先取明确的 `spring.application.name`，其次用 Maven artifactId 或模块目录名。依次查看模块的 `src/main/resources` 和 `config`，每处先 bootstrap 再 application，同一前缀按 properties、yaml、yml 顺序覆盖。不读取带环境后缀的文件，不展开占位符，跳过按 profile 或云平台激活的文档。动态或无法可靠解释的名称回退到模块标识。各入口的 JVM 附加参数独立保存。
+- **共享 IDEA**。读取根目录 `.run/*.xml` 和 `.idea/runConfigurations/*.xml` 中的 Spring Boot 或 Application 配置，按主类归属到构建模块。重名主类尝试结合 IDEA 模块名消歧。先读 `.run`，再读 `.idea/runConfigurations`，各目录按文件名排序，文件内按 XML 顺序。跳过 default、temporary，重复配置名取首条。同模块首条共享配置占用基础键，其余按配置名登记，冲突时附模块路径及必要的序号。已有有效的键和显式文件引用保留，刷新只补缺失变体。没有共享配置且有多个可运行主类时再询问。个人工作区不参与扫描。
 - **Node.js**。遍历工作树中的包，包含 npm、pnpm、Yarn 等 workspace 的实际子包。读取自身 `package.json` 中非空的 `dev`、`start`、`serve` 及其冒号变体，跳过常见的 workspace 批量转发命令。只有依赖或测试脚本的包不生成服务。显式选择可指定目标包中其他已存在的脚本。解析包管理器时从模块向根查找 `packageManager` 或锁文件，最后默认 npm。
 - 扫描跳过隐藏子目录、嵌套 Git 仓库、依赖和常见构建产物。目录链接不递归，读取和写入涉及链接或 junction 的路径会被拒绝。显式项目根先解析成真实目录。非常规源码目录、动态生成的主类、任意构建逻辑及 workspace 编排的实际运行行为不在静态发现范围内。
 
@@ -43,7 +44,7 @@
 
 Node.js 使用模块的实际工作目录和包管理器执行 `run <脚本名>`。项目依赖须已就绪。Windows 支持 `.exe` 和常见 `.cmd`、`.bat` 包装器，脚本名可以含中文、空格、冒号。带 shell 控制符的批处理脚本名需建立简单别名。
 
-Java 从 `JAVA_HOME/bin` 或 PATH 查找项目所需的 JDK 工具 `java`、`jar`。Maven 只检查模块 `target`，Gradle 只检查 `build/libs`。普通可执行 JAR 的 `Main-Class` 和类文件必须匹配。Spring Boot 打包产物需要 Boot 启动器、匹配的 `Start-Class` 及应用类。多个匹配返回歧义，请移走过期版本。缺少产物时，先确认项目没有运行中的 Java 服务，再按项目流程执行所选 Maven 模块的 `package`；Gradle 模块执行 `bootJar`。也可以显式执行 `build 服务键 [其他服务键...]`。初始化器和 `start` 均不会代为构建。
+Java 优先使用共享 IDEA 配置中启用的显式 JDK 目录。未指定目录时，从 `JAVA_HOME/bin` 或 PATH 查找项目所需的 JDK 工具 `java`、`jar`。Maven 只检查模块 `target`，Gradle 只检查 `build/libs`。普通可执行 JAR 的 `Main-Class` 和类文件必须匹配。Spring Boot 打包产物需要 Boot 启动器、匹配的 `Start-Class` 及应用类。多个匹配返回歧义，请移走过期版本。缺少产物时，先确认项目没有运行中的 Java 服务，再按项目流程执行所选 Maven 模块的 `package`；Gradle 模块执行 `bootJar`。也可以显式执行 `build 服务键 [其他服务键...]`。初始化器和 `start` 均不会代为构建。
 
 构建在前台按键去重并依次执行。单项返回对象，多参数返回数组，成功为 `built`，失败为 `error` 并附原因。任一失败退出码为 1，后续项继续。原生工具输出在标准错误，标准输出保留给 JSON。Node 在包目录运行其包管理器的 `run build`，依赖由项目准备。Java 优先采用模块或祖先目录的项目包装器，其次使用 PATH 上的工具。Maven 对标准 `modules` 声明的 reactor 使用 `-pl` 和 `-am` 打包目标及上游。Gradle 按实际构建文件选择模块的 `bootJar` 任务。共享 IDEA 所属模块有多个构建文件时，请改选明确的构建模块入口。工具依赖、仓库访问和产物由项目构建配置决定。
 

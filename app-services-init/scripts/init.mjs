@@ -83,7 +83,8 @@ function initialize(request) {
   const skill = join(parent, 'app-services');
   const bindings = request.bindings ?? {};
   const first = prepare(root, skill, bindings);
-  if (!first.edits?.size) return first.receipt;
+  // 并发首次初始化可能在预检期间发布完整目录，创建回执须在锁内确认。
+  if (!first.created && !first.edits?.size) return first.receipt;
   fs.mkdirSync(inside(root, parent), { recursive: true });
   return withManifestLock(root, parent, () => {
     const next = prepare(root, skill, bindings);

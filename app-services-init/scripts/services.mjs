@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
+import { springName } from './spring-name.mjs';
 import { resolveService } from '../runtime/discover.mjs';
 import { Diagnostic, label, matches, requireValue } from '../runtime/files.mjs';
 
@@ -55,16 +56,35 @@ export function selectServices(root, groups, previous, bindings, schema) {
   }
 
   const used = new Set([...Object.keys(previous), ...Object.keys(services)]);
-  for (const group of groups) {
-    if ([...Object.values(services), ...unresolved].some(s => sameModule(s, group))) continue;
-    let id = label(group.id) ? group.id : path.basename(group.modulePath === '.' ? root : group.modulePath);
-    if (!label(id)) id = group.type;
-    if (used.has(id)) id = id + '@' + group.modulePath;
+  function allocate(preferred, group) {
+    let id = preferred;
+    if (used.has(id)) id += '@' + group.modulePath;
     const base = id;
     for (let n = 2; used.has(id); n++) id = base + '-' + n;
     used.add(id);
+    return id;
+  }
+
+  function add(id, group, entry) {
+    const service = ref(group, entry);
+    if (group.type === 'spring-boot') service.jvmArgs = [];
+    check(service);
+    services[id] = service;
+  }
+
+  const variants = [];
+  for (const group of groups) {
+    if (unresolved.some(s => sameModule(s, group))) continue;
+    const existing = Object.values(services).filter(s => sameModule(s, group));
     const idea = group.entries.filter(e => e.kind === 'idea-run');
-    const candidates = idea.length ? idea : group.entries;
+    const missing = idea.filter(e => !existing.some(s => s.entry.kind === 'idea-run' && s.entry.name === e.name));
+    // 先分配每个模块的基础键，再给其余 IDEA 配置分配名称。
+    for (const entry of existing.length ? missing : missing.slice(1)) variants.push({ group, entry });
+    if (existing.length) continue;
+    const preferred = group.type === 'spring-boot' ? springName(root, group.modulePath) ?? group.id : group.id;
+    const fallback = path.basename(group.modulePath === '.' ? root : group.modulePath);
+    const id = allocate(label(preferred) ? preferred : label(fallback) ? fallback : group.type, group);
+    const candidates = idea.length ? [idea[0]] : group.entries;
     if (candidates.length > 1) {
       const prompt = group.type === 'node'
         ? ' 请选择默认启动脚本，以后直接启动 ' + id + ' 将使用所选脚本：' + candidates.map(e => e.script).join('、') + '。'
@@ -72,11 +92,9 @@ export function selectServices(root, groups, previous, bindings, schema) {
       messages.push(group.modulePath + prompt + '请在请求中加入一个绑定：' + options(id, [{ ...group, entries: candidates }]));
       continue;
     }
-    const service = ref(group, candidates[0]);
-    if (group.type === 'spring-boot') service.jvmArgs = [];
-    check(service);
-    services[id] = service;
+    add(id, group, candidates[0]);
   }
+  for (const { group, entry } of variants) add(allocate(entry.name, group), group, entry);
   if (messages.length) return { status: 'needs_input', messages };
   const ids = Object.keys(services).sort();
   if (!ids.length) return { status: Object.keys(previous).length ? 'needs_input' : 'no_services',

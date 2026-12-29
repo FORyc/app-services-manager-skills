@@ -93,6 +93,7 @@ function configurations(root, file) {
   const doc = xml(source, file);
   const nodes = doc.name === 'configuration' ? [doc] : doc.children.filter(n => n.name === 'configuration');
   return nodes.flatMap(({ attributes, children }) => {
+    if (attributes.default === 'true' || attributes.temporary === 'true') return [];
     if (!['SpringBootApplicationConfigurationType', 'Application'].includes(attributes.type) || !label(attributes.name)) return [];
     const opts = new Map(children.filter(n => n.name === 'option').map(n => [n.attributes.name, n.attributes.value]));
     const mainClass = opts.get('SPRING_BOOT_MAIN_CLASS') ?? opts.get('MAIN_CLASS_NAME');
@@ -170,6 +171,7 @@ export function discover(root, omit) {
       if (entries.length) groups.push({ type: 'node', modulePath: dir, id: pkg.name, entries });
     }
   }, omit);
+  const seenNames = new Set();
   for (const folder of ['.run', '.idea/runConfigurations']) {
     if (!stat(inside(root, folder))?.isDirectory()) continue;
     for (const child of entries(root, folder)) {
@@ -177,7 +179,8 @@ export function discover(root, omit) {
       const file = join(folder, child.name);
       const configs = configurations(root, file);
       for (const config of configs) {
-        requireValue(configs.filter(c => c.name === config.name).length === 1, '共享运行配置重名：' + file);
+        if (seenNames.has(config.name)) continue;
+        seenNames.add(config.name);
         const matching = ideaModules(config, groups.filter(g => g.type === 'spring-boot'));
         if (matching.length === 1) matching[0].entries.push({ kind: 'idea-run', file, name: config.name });
       }
@@ -273,9 +276,8 @@ export function resolveService(root, service, groups, action, omit) {
     mainClass = candidates[0].mainClass;
     if (action === 'resolve' || action === 'start') sourceArgs = buildVmArgs(root, modulePath, entry.buildFile);
   } else {
-    const configs = configurations(root, entry.file).filter(c => c.name === entry.name);
-    if (configs.length !== 1) stale();
-    const [config] = configs;
+    const config = configurations(root, entry.file).find(c => c.name === entry.name);
+    if (!config) stale();
     const modules = groups ? groups.filter(g => g.type === type) : candidatesForIdea(root, omit, modulePath, config.mainClass);
     const matching = ideaModules(config, modules);
     if (matching.length !== 1 || matching[0].modulePath !== modulePath) stale();
@@ -290,9 +292,16 @@ export function resolveService(root, service, groups, action, omit) {
       const relative = path.relative(root, target).split(path.sep).join('/') || '.';
       const cwd = inside(root, relative);
       requireValue(stat(cwd)?.isDirectory(), '共享 IDEA 工作目录不存在。');
-      requireValue(config.opts.get('ALTERNATIVE_JRE_PATH_ENABLED') !== 'true', '共享 IDEA 指定了替代 JRE，请统一到 JAVA_HOME，或选择构建模块入口。');
+      const sdk = config.opts.get('ALTERNATIVE_JRE_PATH')?.trim() ?? '';
+      const disabled = /^(?:false|0)$/i.test(config.opts.get('ALTERNATIVE_JRE_PATH_ENABLED')?.trim() ?? '');
+      let jdkHome;
+      if (!disabled && /[\\/]|^[A-Za-z]:|\$[^$]+\$|^\.{1,2}$|^~/.test(sdk)) {
+        jdkHome = expand(sdk);
+        requireValue(path.isAbsolute(jdkHome) && !/\$[^$]+\$/.test(jdkHome),
+          '无法识别共享 IDEA 的替代 JDK 目录，请使用本机绝对路径、$PROJECT_DIR$ 或 $MODULE_DIR$。');
+      }
       sourceArgs = sourceArgs.map(expand);
-      launchSettings = { cwd, programArgs: vmArguments(config.opts.get('PROGRAM_PARAMETERS') ?? '').map(expand),
+      launchSettings = { cwd, jdkHome, programArgs: vmArguments(config.opts.get('PROGRAM_PARAMETERS') ?? '').map(expand),
         env: Object.fromEntries(config.envs.filter(n => n.name === 'env').map(({ attributes: a }) => {
           requireValue(a.name && !/[=\0]/.test(a.name) && typeof a.value === 'string', '共享 IDEA 环境变量无效。');
           return [a.name, expand(a.value)];

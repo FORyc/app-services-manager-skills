@@ -53,16 +53,23 @@ function launch(root, service) {
   const buildHint = instructions.join('；') + '，再重试 start。';
   requireValue(jars.length, '没有找到模块的可执行 JAR。' + buildHint);
   const suffix = process.platform === 'win32' ? '.exe' : '';
+  const settings = service.launchSettings ?? {};
+  const home = settings.jdkHome ?? process.env.JAVA_HOME;
   const jdk = name => {
-    if (!process.env.JAVA_HOME) return executable(name, [suffix]);
-    const file = path.join(process.env.JAVA_HOME, 'bin', name + suffix);
-    requireValue(fs.statSync(file, { throwIfNoEntry: false })?.isFile(), 'JAVA_HOME 中缺少 ' + name + '，请设置完整 JDK。');
+    if (!home) return executable(name, [suffix]);
+    const file = path.join(home, 'bin', name + suffix);
+    try {
+      if (!fs.statSync(file).isFile()) throw new Error();
+      fs.accessSync(file, fs.constants.X_OK);
+    } catch {
+      const setting = settings.jdkHome ? '共享 IDEA 的替代 JDK 目录' : 'JAVA_HOME';
+      throw new Diagnostic(setting + ' 中无法执行 bin/' + name + suffix + '，请检查目录、执行权限和 JDK 是否完整。');
+    }
     return file;
   };
   const exe = jdk('java');
   validateJvmArgs(service.jvmArgs);
   const jar = selectJar(jdk('jar'), jars, service.mainClass, buildHint);
-  const settings = service.launchSettings ?? {};
   return { exe, args: [...service.jvmArgs, '-jar', jar, ...(settings.programArgs ?? [])], cwd: settings.cwd ?? cwd,
     envNames: Object.keys(settings.env ?? {}), envValues: Object.values(settings.env ?? {}) };
 }

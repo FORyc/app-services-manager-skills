@@ -44,7 +44,7 @@ $init = Join-Path $HOME '.agents/skills/app-services-init/scripts/init.mjs'
 
 项目源设置在前，清单附加项在后。`start` 生成 `java <源 VM 参数> <清单附加项> -jar <匹配产物> <程序参数>` 的参数数组。`--add-opens`、`--add-exports` 等双元素选项可以把独立值放在数组下一项。显式选择应用入口的 `-jar`、`-m`、`--module` 及游离的主类名会被拒绝。
 
-共享 IDEA 的 `VM_PARAMETERS` 按空白分词，支持单双引号分组与转义引号。支持 `ACTIVE_PROFILES`、`PROGRAM_PARAMETERS`、`WORKING_DIRECTORY` 和 `envs`，工作目录必须位于真实工作树内。启动时展开 `$PROJECT_DIR$`、`$MODULE_DIR$`，继承当前进程环境并叠加共享环境。替代 JRE 需要先统一为 `JAVA_HOME`。IDEA 插件、启动前任务、个人环境文件和调试器不在执行范围内。
+共享 IDEA 的 `VM_PARAMETERS` 按空白分词，支持单双引号分组与转义引号。支持 `ACTIVE_PROFILES`、`PROGRAM_PARAMETERS`、`WORKING_DIRECTORY` 和 `envs`，工作目录必须位于真实工作树内。启动时展开 `$PROJECT_DIR$`、`$MODULE_DIR$`，继承当前进程环境并叠加共享环境。IDEA 命名 SDK 由当前 `JAVA_HOME` 或 PATH 提供 JDK。启用的替代 JDK 目录支持本机绝对路径及上述两个目录宏。启动器用该目录的 `bin/jar` 检查产物，用 `bin/java` 启动该入口。缺少工具或路径无法识别时返回错误。IDEA 插件、启动前任务、个人环境文件和调试器不在执行范围内。
 
 构建模块读取本模块 Maven Boot 插件 `configuration/jvmArguments` 或属性 `spring-boot.run.jvmArguments`，以及常见 Gradle `bootRun` 块内的字面量 `jvmArgs`。使用 JAR 启动时，构建文件本身不会运行。父 POM、Profile、外部 Gradle 脚本和动态配置不能作为静态参数来源；这些设置可明确写入清单或选定共享 IDEA 入口。选定 IDEA 时采用该配置自己的 VM 参数。初始化不把源环境值或命令复制进共享清单。`resolve` 的参数和脚本输出供本机查看。
 

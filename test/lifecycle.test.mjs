@@ -151,17 +151,20 @@ public class Api {
 }
 @interface SpringBootApplication {}
 `;
-for (const kind of ['Maven', 'Gradle', 'IDEA']) {
+for (const kind of ['Maven', 'Gradle', 'IDEA', 'IDEA 指定 JDK']) {
   test(kind + ' 真实应用 JVM 验证参数边界与退出', { skip: !hasJdk && '需要 JDK' }, async t => {
     const root = fixture(t, 'api');
     const src = 'api/src/main/java/demo/Api.java';
     put(root, src, javaSource);
     const gradle = kind === 'Gradle';
+    const idea = kind.startsWith('IDEA');
+    const explicitJdk = kind === 'IDEA 指定 JDK';
     if (gradle) put(root, 'api/build.gradle', "bootRun { jvmArgs '-Dsample=source value' }\n");
     else put(root, 'api/pom.xml', '<project><artifactId>api</artifactId><build><plugins><plugin><artifactId>spring-boot-maven-plugin</artifactId>' +
       '<configuration><jvmArguments>-Dsample="source value"</jvmArguments></configuration></plugin></plugins></build></project>');
-    if (kind === 'IDEA') put(root, '.run/api.xml', '<component><configuration type="SpringBootApplicationConfigurationType" name="Api">' +
+    if (idea) put(root, '.run/api.xml', '<component><configuration type="SpringBootApplicationConfigurationType" name="Api">' +
       '<option name="SPRING_BOOT_MAIN_CLASS" value="demo.Api"/><option name="VM_PARAMETERS" value="-Dsample=&quot;source value&quot;"/>' +
+      '<option name="ALTERNATIVE_JRE_PATH_ENABLED" value="true"/><option name="ALTERNATIVE_JRE_PATH" value="' + (explicitJdk ? '$MODULE_DIR$/fixture jdk' : 'Fixture SDK 8') + '"/>' +
       '<option name="WORKING_DIRECTORY" value="$PROJECT_DIR$"/><option name="PROGRAM_PARAMETERS" value="&quot;程序 参数&quot;"/>' +
       '<envs><env name="ASM_SAMPLE" value="共享环境"/></envs></configuration></component>');
     assert.equal((await initialize(root)).status, 'created');
@@ -190,7 +193,19 @@ for (const kind of ['Maven', 'Gradle', 'IDEA']) {
       data.services.api.jvmArgs = extra;
       put(root, manifest, data);
     }
-    assert.equal((await command(root, 'start', 'api')).status, 'started');
+    if (explicitJdk) {
+      await assert.rejects(command(root, 'start', 'api'), e => /替代 JDK 目录.*bin\/java/.test(e.stderr));
+      const settings = spawnSync(javac, ['-J-XshowSettings:properties', '-version'], { encoding: 'utf8' }).stderr;
+      let home = /^\s*java\.home = (.+)$/m.exec(settings)[1].trim();
+      if (path.basename(home) === 'jre') home = path.dirname(home);
+      const relative = 'api/fixture jdk';
+      fs.symlinkSync(home, path.join(root, relative), win ? 'junction' : 'dir');
+      // 让 JAVA_HOME 明确不可用，以验证 jar 和 java 均来自共享入口。
+      const { stdout } = await exec(process.execPath, [path.join(root, skill, 'scripts/asm.mjs'), 'start', 'api'],
+        { env: { ...process.env, JAVA_HOME: path.join(root, 'absent') } });
+      assert.equal(JSON.parse(stdout).status, 'started');
+      assert.ok(!read(root, manifest).includes(relative));
+    } else assert.equal((await command(root, 'start', 'api')).status, 'started');
     if (kind === 'Maven') {
       data.services.second = data.services.api;
       put(root, manifest, data);
@@ -199,7 +214,7 @@ for (const kind of ['Maven', 'Gradle', 'IDEA']) {
       assert.match(report.reason, /api running/);
       assert.match(report.reason, /静态.*手动重启/);
     }
-    const output = kind === 'IDEA' ? 'observed' : 'api/observed';
+    const output = idea ? 'observed' : 'api/observed';
     await eventually(() => fs.existsSync(path.join(root, output)));
     const [pidText, effective, ...observed] = read(root, output).trimEnd().split(/\r?\n/);
     const pid = Number(pidText);
@@ -208,7 +223,7 @@ for (const kind of ['Maven', 'Gradle', 'IDEA']) {
     assert.deepEqual(observed.filter(s => s.startsWith('-Dsample=') || s.startsWith('-Dquote=')),
       ['-Dsample=source value', ...extra.filter(s => s.startsWith('-D'))]);
     if (modern) assert.ok(observed.join(' ').includes('java.base/java.lang=ALL-UNNAMED'));
-    if (kind === 'IDEA') assert.deepEqual(observed.slice(-2), ['程序 参数', '共享环境']);
+    if (idea) assert.deepEqual(observed.slice(-2), ['程序 参数', '共享环境']);
     fs.unlinkSync(path.join(root, gradle ? 'api/build.gradle' : 'api/pom.xml'));
     assert.equal((await command(root, 'stop', 'api')).status, 'stopped');
     await eventually(() => !alive(pid));
@@ -216,7 +231,7 @@ for (const kind of ['Maven', 'Gradle', 'IDEA']) {
   });
 }
 
-for (const base of ['ba7934a', 'e1cbfad', 'fa36ff6']) test('从 ' + base + ' 公开初始化器升级 CRLF 项目并保护手改脚本', async t => {
+for (const base of ['ba7934a', 'e1cbfad', 'fa36ff6', 'e4778d1']) test('从 ' + base + ' 公开初始化器升级 CRLF 项目并保护手改脚本', async t => {
   const root = fixture(t);
   const files = spawnSync('git', ['ls-tree', '-r', '--name-only', base, 'app-services-init'], { cwd: repo, encoding: 'utf8' });
   if (files.status !== 0) return t.skip('迁移回归需要 Git 历史中的 ' + base);

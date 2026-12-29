@@ -8,7 +8,7 @@ description: 按服务名或项目相对目录补录服务，并按请求编译�
 
 收到“编译 worker”或“把 apps/worker 加进来并编译”时，先按服务名查 services.json 的键，或按项目相对目录查 modulePath。唯一命中就复用实际服务键，保留入口和 jvmArgs。
 
-新项先读目标包的脚本正文或模块的 Spring Boot 启动类、共享 IDEA 配置。只给目录时，按项目命名约定用原生包名或模块名取键。入口明确时替用户按 references/services.schema.json 只新增 services 下的一项，用新增的键运行 resolve 核验。用户点名的非常规脚本在包中确实存在时，采用该脚本。勿把 build/test/lint 等维护脚本当作默认启动入口。
+新项先读目标包的脚本正文或模块的 Spring Boot 启动类、共享 IDEA 配置。入口明确时替用户按 references/services.schema.json 只新增 services 下的一项，用新增的键运行 resolve 核验。用户点名的非常规脚本在包中确实存在时，采用该脚本。勿把 build/test/lint 等维护脚本当作默认启动入口。
 
 若 resolve 失败，重读清单，只撤回自己刚新增且仍未被他人改动的那一项，保留其余内容并报告原因。若仅编译失败，保留已验证的绑定。
 
@@ -25,11 +25,11 @@ description: 按服务名或项目相对目录补录服务，并按请求编译�
 ~~~
 
 <!-- if:spring-boot -->
-Spring Boot 解析构建模块或共享 IDEA 配置。services.json 的 jvmArgs 逐项追加到源参数之后。
+同一 Spring Boot 模块可以有多个服务键。新模块的基础键优先取明确的 Spring 应用名，其次取 Maven artifactId，再取模块目录名。首个共享入口使用基础键，其余按配置名取键。用清单中的 file 和 name 解析各自的共享 IDEA 配置。只给目录且命中多个条目时，列出配置名供用户选定。显式 JDK 目录仅对该入口生效。命名 SDK 使用当前 JAVA_HOME 或 PATH。services.json 的 jvmArgs 逐项追加到源参数之后。
 Java 启动需要主类匹配的可执行 JAR。
 <!-- /if:spring-boot -->
 <!-- if:node -->
-Node.js 从当前包解析脚本正文及包管理器。
+Node.js 从当前包解析脚本正文及包管理器。新增项优先以包名取键，缺失时取模块目录名。
 `{{command}} mode 服务键` 查看默认启动脚本和可选键。“以后默认用 dev:local 启动”执行 `{{command}} mode 服务键 dev:local`。“这次用 dev:local 启动”执行 `{{command}} start 服务键 --mode dev:local`。把示例换成实际键。只有一个脚本时沿用它，多个且未选定时先询问以后直接启动应使用哪个。已运行时不重启，要应用新模式须先停止再启动。
 <!-- /if:node -->
 build 执行包的 build 脚本、Maven package 或 Gradle bootJar。构建日志写入标准错误。

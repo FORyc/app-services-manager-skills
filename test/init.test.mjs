@@ -93,7 +93,7 @@ test('安装副本的 Markdown 模板决定项目说明，渲染与工作树位�
     assert.ok(docs[0].includes(note));
     assert.ok(docs[0].includes("node '" + skillDir + "/app-services/scripts/asm.mjs' list"));
     assert.ok(docs[0].includes('Node.js 从当前包'));
-    assert.equal(docs[0].includes('Spring Boot 解析构建模块'), host === 'claude');
+    assert.equal(docs[0].includes('同一 Spring Boot 模块可以有多个服务键'), host === 'claude');
   }
   const fresh = path.join(temp, 'invalid');
   pkg(fresh, '.', 'web', { start: 'node .' });
@@ -188,16 +188,73 @@ test('歧义可用回执给出的绑定解除，改名和移除必须确认', t 
     { ...noChanges, added: ['other'], removed: ['web'] });
 });
 
-test('等价共享运行配置按选择保留，源 VM 参数不进入回执', t => {
+test('同模块多份共享配置按名称登记，重复名取第一条，保留手选键和独立参数', t => {
   const { root, init } = setup(t);
-  boot(root, '.', 'pom.xml'); idea(root); idea(root, 'Api Other');
-  const pick = init();
-  assert.equal(pick.status, 'needs_input');
-  assert.ok(!JSON.stringify(pick).includes('source value'));
-  const service = { type: 'spring-boot', modulePath: '.', entry: { kind: 'idea-run', name: 'Api Other', file: '.run/Api Other.run.xml' } };
-  assert.equal(init({ projectRoot: '.', bindings: { api: service } }).status, 'created');
+  boot(root, 'modules/api', 'pom.xml');
+  boot(root, 'modules/jobs', 'pom.xml', 'Jobs');
+  write(root, 'modules/api/src/main/resources/bootstrap.properties', 'spring.application.name=bootstrap-name');
+  write(root, 'modules/api/src/main/resources/application.yml', 'spring:\n  application:\n    name: resource-name');
+  write(root, 'modules/api/config/application.yaml', 'spring.application.name: inventory\n---\nspring.config.activate.on-profile: test\nspring.application.name: ignored');
+  write(root, 'modules/jobs/src/main/resources/application.yml', 'spring:\n  application:\n    name: jobs-dev');
+  write(root, 'modules/jobs/config/application-prod.properties', 'spring.application.name=ignored');
+  const cfg = (name, value, attr = '') => '<configuration type="Application" name="' + name + '" ' + attr + '>' +
+    '<option name="MAIN_CLASS_NAME" value="demo.Api"/><option name="VM_PARAMETERS" value="-Dfixture=' + value + '"/></configuration>';
+  const file = '.run/a.xml';
+  write(root, file, '<component>' + cfg('Primary', 'ignored', 'default="true"') +
+    cfg('Primary', 'one') + cfg('Primary', 'duplicate') + cfg('Temp', 'ignored', 'temporary="true"') +
+    cfg('jobs-dev', 'two') + '</component>');
+  write(root, '.run/b.xml', '<component>' + cfg('Primary', 'later-file') + '</component>');
+  write(root, '.idea/runConfigurations/legacy.xml', '<component>' + cfg('Primary', 'shadowed') + cfg('Third', 'three') + '</component>');
+  const variants = ['Third', 'inventory', 'jobs-dev', 'jobs-dev@modules/api'];
+  const receipt = init();
+  assert.equal(receipt.status, 'created');
+  assert.deepEqual(receipt.serviceIds, variants);
+  assert.deepEqual(run(root, 'list').map(s => s.id), variants);
+  for (const [id, value] of [['inventory', 'one'], ['jobs-dev@modules/api', 'two'], ['Third', 'three']])
+    assert.deepEqual(run(root, 'resolve', id).jvmArgs, ['-Dfixture=' + value]);
+  assert.equal(run(root, 'resolve', 'jobs-dev').mainClass, 'demo.Jobs');
+  const data = load(root, manifest);
+  data.services.chosen = { ...data.services['jobs-dev@modules/api'], jvmArgs: ['-Dextra=keep'] };
+  delete data.services['jobs-dev@modules/api'];
+  delete data.services.Third;
+  write(root, manifest, data);
+  assert.deepEqual(init().changes.added, ['Third']);
   assert.equal(init().status, 'unchanged');
-  assert.equal(run(root, 'resolve', 'api').entry.name, 'Api Other');
+  assert.deepEqual(run(root, 'resolve', 'chosen').jvmArgs, ['-Dfixture=two', '-Dextra=keep']);
+  assert.deepEqual(run(root, 'resolve', 'Third').jvmArgs, ['-Dfixture=three']);
+  assert.ok(!read(root, manifest).includes('-Dfixture'));
+});
+
+test('应用名独立于无关的锚点、日志通配符和 properties 转义键', t => {
+  const { root, init } = setup(t);
+  boot(root, 'catalog', 'pom.xml');
+  boot(root, 'queue', 'pom.xml', 'Queue');
+  write(root, 'catalog/src/main/resources/application.yml', [
+    'spring.application.name: public-catalog',
+    'logging.pattern.console: "prefix *event*"',
+    'sample: &tag "other"',
+    'another: *tag # *unrelated',
+  ].join('\n'));
+  write(root, 'queue/config/bootstrap.properties', 'custom\\ key=other\nspring.application.name=public-queue');
+  assert.deepEqual(init().serviceIds, ['public-catalog', 'public-queue']);
+});
+
+test('动态应用名回退到 artifactId，普通库不因应用名或共享配置成为服务', t => {
+  const { root, init } = setup(t);
+  boot(root, 'api', 'pom.xml');
+  write(root, 'api/src/main/resources/bootstrap.properties', 'spring.application.name=lower-priority');
+  write(root, 'api/config/application.properties', 'spring.application.name=$' + '{ENV:ignored}');
+  write(root, 'lib/pom.xml', '<project><artifactId>lib</artifactId></project>');
+  write(root, 'lib/src/main/java/demo/Library.java', 'package demo; class Library { public static void main(String[] args) {} }');
+  write(root, 'lib/config/application.yml', 'spring.application.name: ignored');
+  write(root, '.run/lib.xml', '<configuration type="Application" name="Library"><option name="MAIN_CLASS_NAME" value="demo.Library"/></configuration>');
+  boot(root, 'other', 'pom.xml', 'Worker');
+  write(root, 'other/pom.xml', '<project><artifactId>other</artifactId></project>');
+  write(root, 'other/config/application.yml', 'internal: &value private\nspring.application.name: *value');
+  boot(root, 'legacy', 'build.gradle');
+  write(root, 'legacy/config/bootstrap.properties', 'spring.application.name=lower');
+  fs.writeFileSync(path.join(root, 'legacy/config/application.yml'), Buffer.from([0xff]));
+  assert.deepEqual(init().serviceIds, ['api', 'legacy', 'other']);
 });
 
 test('构建入口拒绝清单中非字符串的 JVM 参数，保留原文件', t => {
