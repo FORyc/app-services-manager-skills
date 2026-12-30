@@ -1,43 +1,94 @@
 ---
 name: app-services
-description: 按服务名或项目相对目录补录服务，并按请求编译目标服务。支持列出、解析、查询状态和启停，可修改 Node 服务的默认启动模式或指定本次模式。
+description: 列出、补录、构建、启停或查询本项目的 Spring Boot 和 Node.js 服务，查看或更改 Node 默认启动模式，也可指定本次模式。
 ---
 
-<!-- app-services-init:v1 {{digest}} -->
 # 本项目服务
 
-收到“编译 worker”或“把 apps/worker 加进来并编译”时，先按服务名查 services.json 的键，或按项目相对目录查 modulePath。唯一命中就复用实际服务键，保留入口和 jvmArgs。
+在真实项目工作树内读本 Skill 同目录的 `services.json`。按用户请求调用宿主已有的文件、终端和任务能力。构建和启动直接使用业务项目的工具。项目级 Skill 可独立使用。
 
-新项先读目标包的脚本正文或模块的 Spring Boot 启动类、共享 IDEA 配置。入口明确时替用户按 references/services.schema.json 只新增 services 下的一项，用新增的键运行 resolve 核验。用户点名的非常规脚本在包中确实存在时，采用该脚本。勿把 build/test/lint 等维护脚本当作默认启动入口。
+## 按请求操作
 
-若 resolve 失败，重读清单，只撤回自己刚新增且仍未被他人改动的那一项，保留其余内容并报告原因。若仅编译失败，保留已验证的绑定。
+- **列出和解析**。列出实际服务键、类型、模块，核验入口。查询单个服务时，按实际键或项目相对目录定位并解析当前源引用。唯一命中沿用该键。同目录对应多个服务时列出键和入口供选择。只展示必要信息，隐去秘密及本机环境值。
+- **补录**。“把 apps/worker 加进来并编译”或“编译 worker”先查已有条目。缺少条目时，只读目标模块并按下文核验已存在的入口。补录按实际键只新增所需条目，重读核验成功后再按请求构建。核验失败时只撤回自己刚写入且未被他人改动的条目。仅构建失败时保留已核验条目。
+- **构建、启动和停止**。至少指定一个目标。批量按首次出现顺序去重，逐项执行并报告，失败后继续，保留已经成功的操作。单项给单个结果，批量给逐项结果。构建成功记为 `built`，操作失败附原因并报告本批有失败。单独启动使用已有产物，单独构建结束后直接报告结果。
+- **Node 启动模式**。从当前包列出默认脚本、它是否有效和可选键。候选包含可自动发现的启动脚本和仍有效的默认脚本。用户也可明确选择包内其他非空脚本。更新默认值只修改 `entry.script`，可修复失效默认值。“这次用 start 启动 web”仅覆盖本次，可在默认值失效时用于启动。批量的一次性模式逐项核验，Java 项报告不适用。已运行的实例保持原模式，切换运行实例需先停止再启动。
 
-有多个候选、缺少关键信息或发生冲突时，简短列出候选或缺项，等确认再操作。已登记或补录核验通过后，按编译请求直接运行 build，只传目标的实际服务键，完成后报告构建结果。
+## 发现与登记
 
-~~~sh
-{{command}} list
-{{command}} status
-{{command}} status "服务键"
-{{command}} resolve "服务键"
-{{command}} build "服务键"
-{{command}} start "服务键"
-{{command}} stop "服务键"
-~~~
+初次发现和补录只读项目配置。跳过旧 MCP YAML、个人配置、隐藏目录、嵌套 Git 仓库、依赖、产物和库模块。共享 IDEA 目录按下述规则单独读取。扫描不跟随链接或 junction。路径涉及链接、越界或归属不明时先确认。
 
-<!-- if:spring-boot -->
-同一 Spring Boot 模块可以有多个服务键。新模块的基础键优先取明确的 Spring 应用名，其次取 Maven artifactId，再取模块目录名。首个共享入口使用基础键，其余按配置名取键。用清单中的 file 和 name 解析各自的共享 IDEA 配置。只给目录且命中多个条目时，列出配置名供用户选定。显式 JDK 目录仅对该入口生效。命名 SDK 使用当前 JAVA_HOME 或 PATH。services.json 的 jvmArgs 逐项追加到源参数之后。
-Java 启动需要主类匹配的可执行 JAR。
-<!-- /if:spring-boot -->
-<!-- if:node -->
-Node.js 从当前包解析脚本正文及包管理器。新增项优先以包名取键，缺失时取模块目录名。
-`{{command}} mode 服务键` 查看默认启动脚本和可选键。“以后默认用 dev:local 启动”执行 `{{command}} mode 服务键 dev:local`。“这次用 dev:local 启动”执行 `{{command}} start 服务键 --mode dev:local`。把示例换成实际键。只有一个脚本时沿用它，多个且未选定时先询问以后直接启动应使用哪个。已运行时不重启，要应用新模式须先停止再启动。
-<!-- /if:node -->
-build 执行包的 build 脚本、Maven package 或 Gradle bootJar。构建日志写入标准错误。
-Maven 构建前须确认 IDE 和外部启动的本项目 Java 服务已停止。自动检查只覆盖当前清单中的受管 Java 服务。
-status 单查不依赖清单，全查按清单服务键排序。running 仅表示受管实例存活。unknown 带原因，退出码为 1。
-build、start 和 stop 至少指定一项，可连续给出多个服务键。以短横线开头的服务键可放在 -- 后面，如 start -- --mode。按首次出现顺序执行，某项失败仍返回完整数组，退出码为 1。
-启停按工作树和服务键隔离。started 表示启动进程度过观察期，业务就绪需另行确认。
-stop 可在清单或入口失效后停止受管进程树。解析结果可能包含本机参数。
-<!-- /app-services-init -->
+- **Java 和 Kotlin**。读取实际模块的 `pom.xml`、`build.gradle` 或 `build.gradle.kts` 和标准 `src/main/java`、`src/main/kotlin`。需要可静态识别的 Boot 应用及 JVM 主类。Kotlin 顶层 main 的类名考虑文件的 `@file:JvmName`。跳过 Maven `pom` 聚合模块和无启动类的库。无共享配置且有多个主类或构建文件时，请用户选定入口。
+- **Spring 基础名**。新 Java 服务优先用明确的 `spring.application.name`，其次用 Maven `artifactId` 或模块目录名。依次读取模块的 `src/main/resources` 和 `config`，每处先 `bootstrap` 后 `application`，同前缀按 properties、yaml、yml 顺序覆盖。忽略环境后缀文件、按 profile 或云平台激活的文档。动态名称回退到模块标识。
+- **共享 IDEA**。先扫根目录 `.run/*.xml`，再扫 `.idea/runConfigurations/*.xml`。各目录按文件名排序，文件内按 XML 顺序。Spring Boot 或 Application 配置按主类归属到实际 Boot 模块。主类重名时结合 IDEA 模块名核对模块。跳过 default 和 temporary，同名配置按上述顺序取首条。用首个共享入口占该模块的基础键，其余不同名配置各用配置名登记。无法确定归属时列候选。验证已有 `idea-run` 时按原 `file` 和 `name` 查找，保留有效的显式引用。
+- **Node.js**。读实际包（含 workspace 子包）的 `package.json`，以包名为基础键，缺失时用目录名。自动候选是非空的 `dev`、`start`、`serve` 及其冒号变体，跳过 workspace 批量转发。只有维护脚本的包不自动登记。唯一候选可直接采用，有多个且用户未指定时只列实际脚本键，请用户选默认模式。主动指定的脚本须在目标包中存在且非空，启动脚本名不能以短横线开头。
+
+已有有效键和选择优先保留，刷新只补缺少的变体。先给新模块分配基础键，再分配额外的共享配置键。新键冲突时附 `@模块路径`，仍冲突时从 `-2` 起加序号。用户已选的键和本轮待确认的键都先占位。缺少确定入口时列明待确认项再写入。
+
+## 清单 v1
+
+`schemaVersion` 是数字 `1`，`services` 是以实际服务键索引的非空对象。服务键区分大小写，可用 `@team/web`。服务键、配置名和脚本名非空，首尾无空白且无控制字符。每条必有 `type`、`modulePath` 和 `entry`。项目相对路径统一用 `/`，根模块写 `.`，其他路径禁止盘符、反斜线、控制字符、空段和点段，且必须在真实工作树内。核验重复 JSON 键、未知字段和实际引用。
+
+| `type` | `entry.kind` | 入口字段 |
+| --- | --- | --- |
+| `spring-boot` | `boot-module` | `buildFile` 是模块内的 `pom.xml`、`build.gradle` 或 `build.gradle.kts`。省略 `mainClass` 时须能唯一确定 JVM 主类。 |
+| `spring-boot` | `idea-run` | `file` 是项目相对的共享 XML 路径，`name` 是文件内的准确配置名。 |
+| `node` | `package-script` | `script` 是目标包中实际非空脚本的键，也是唯一的持久默认值。 |
+
+Java 服务可有 `jvmArgs` 字符串数组，新项默认 `[]`，已有清单省略时按空数组使用。保留原有数组顺序、重复项、引号和内嵌空格。Node 项没有该字段。清单仅保存项目源引用和明确适合共享的附加 JVM 参数。源 VM 参数、环境值、机器路径、实例凭据和脚本正文留在各自的来源或宿主。
+
+```json
+{
+  "schemaVersion": 1,
+  "services": {
+    "api": {
+      "type": "spring-boot",
+      "modulePath": "apps/api",
+      "entry": { "kind": "boot-module", "buildFile": "pom.xml", "mainClass": "demo.Api" },
+      "jvmArgs": ["-Dlabel=local api", "-ea", "-ea"]
+    },
+    "api preview": {
+      "type": "spring-boot",
+      "modulePath": "apps/api",
+      "entry": { "kind": "idea-run", "file": ".run/api.run.xml", "name": "api preview" },
+      "jvmArgs": []
+    },
+    "@team/web": {
+      "type": "node",
+      "modulePath": "apps/web",
+      "entry": { "kind": "package-script", "script": "dev:local" }
+    }
+  }
+}
+```
+
+### 安全写入
+
+保留已有服务键、有效的手选入口、完整 `jvmArgs` 和团队说明。发现失效引用时请用户确认重绑或移除。已有项目扫空、清单无效、同名手写说明、已知用户删除或手工维护的数据须先保护，刷新不自动恢复已知删除项。可用工作树差异或现有项目说明辨认用户改动。无法判断归属时先确认。
+
+写前重读，保留其他修改。无语义变化时保留原字节和时间戳，LF 与 CRLF 等价。新增清单用 UTF-8 无 BOM、两空格缩进、LF 和末尾换行，新清单服务键按 UTF-16 码元升序。使用宿主的条件写入或独占写入能力，有冲突则重读核验后再写。首次发布可在目标同级暂存并在核验后发布完整目录。写入或核验失败时保留原件，只撤回可确认属于本次且未被更改的修改。
+
+## 原生构建与运行
+
+为工具分别传可执行文件、参数数组、工作目录和所需环境。每个数组元素是一个完整参数。宿主经终端调用时按对应平台安全保留参数边界。Windows 的批处理包装器也要核验转义，不能可靠传参时报告原因，必要时请用户指定简单的包脚本别名。
+
+- **Maven 构建**。先确认当前项目的 Java 服务均已停止，包含受管实例、IDE 或外部启动的服务。任何相关服务在运行或无法核实，均只做静态检查并说明原因，提醒用户在构建后按需手动重启受影响的服务。优先使用模块或祖先目录的项目包装器，其次用项目所需的 Maven。独立模块在自身目录执行 `package`。通过实际 POM 的 `modules` 找到所属 reactor，从其根用 `-pl` 选择目标并加 `-am`。
+- **Gradle 构建**。优先使用项目包装器，再用项目所需的 Gradle。从所属构建根按实际构建文件选择完整的 `bootJar` 任务路径，核对 `settings.gradle[.kts]` 中的模块声明和 `projectDir` 映射。映射无法静态确定时，可在构建获授权后用 Gradle 的项目查询核实。共享 IDEA 模块的构建文件不能唯一确定时，请用户确认所用构建入口。
+- **Node 构建和启动**。从模块向工作树根逐级检查，每级先读 `packageManager`，再查锁文件（pnpm、Yarn、Bun、npm），无声明和锁文件时用 npm。项目依赖须已就绪。在该包目录运行真实包管理器，构建传 `run` 和 `build`，启动传 `run` 和核验后的脚本键。脚本正文由包管理器读取。
+
+### Java 启动
+
+1. 解析所选主类和模块。读取共享 IDEA 的 `VM_PARAMETERS`、`ACTIVE_PROFILES`、`PROGRAM_PARAMETERS`、`WORKING_DIRECTORY`、`envs`。把活动 profile 作为源 JVM 选项置于源 VM 参数前。按源格式解析引号分组与转义，展开 `$PROJECT_DIR$` 和 `$MODULE_DIR$`。默认在模块目录运行，配置的工作目录须存在于真实工作树内。继承宿主环境并叠加共享配置，运行时使用这些值。IDEA 插件、个人配置和启动前任务不参与。
+2. `boot-module` 的源 VM 参数来自模块内 Maven Boot 插件 `configuration/jvmArguments` 或 `spring-boot.run.jvmArguments`，或 Gradle `bootRun` 的字面量 `jvmArgs`。无法确定动态参数时请用户选可解析来源或明确参数。按使用场景选 JDK，支持 Java 8。优先用共享配置启用的显式 JDK 目录（可用两个目录宏），其次用项目或用户明确指定的兼容 JDK，再用 `JAVA_HOME` 或 PATH。IDEA 命名 SDK 需核对当前 JDK，选定目录无效时报告原因。
+3. 用同一 JDK 的 `jar` 检查目标模块的 Maven `target` 或 Gradle `build/libs`。普通可执行 JAR 的 `Main-Class` 与类文件须匹配。Boot JAR 须具备相应 Boot Launcher、匹配的 `Start-Class` 和应用类。匹配多个时请用户处理歧义。缺少匹配产物时说明应单独构建的目标。
+4. 用选定的 `java`，依次传入源 VM 参数、清单 `jvmArgs`、`-jar`、匹配的 JAR 路径、应用参数。保留空格和重复项，双元素 JVM 选项的值作为下一元素。拒绝覆盖入口的 `-jar`、`-m`、`--module`、`--source`、参数文件与游离主类，核对 JVM 版本支持所选参数。
+
+## 后台实例与只读状态
+
+- 以真实工作树路径和实际服务键标识受管实例。启动前核实归属与存活，已有可验证实例时返回 `already_running`。通过宿主能重新查询、验证和停止的任务或进程组启动，记录关联的宿主任务身份，核对包装器的实际子进程归属。并发操作要通过宿主按目标串行化或原子防重。缺少这些能力时说明限制，归属不明时返回 `unknown`，避免重复启动。跨会话管理取决于宿主。
+- 启动后核对宿主确认和短时存活，再报 `started`。快速退出报告错误。状态 `running` 只表示受管实例存活，业务就绪需另行确认。
+- 单查状态使用工作树和指定键，清单项、源码或产物消失后仍可查。全查只读清单键，按 UTF-16 码元升序逐项返回，清单索引不可读时报告读取错误。状态查询不扫描入口、不修复、不创建或清理记录。
+- 宿主确认当前范围里没有受管实例或原实例已退出时返回 `not_running`。权限不足、启停过渡、历史或旧版归属无法核实则返回 `unknown`，附原因并保留在批量结果中。端口、进程名或裸 PID 不能证明归属。
+- 停止时用已核实的宿主任务身份请求正常停止其受管进程树，等待确认退出后返回 `stopped`。已退出返回 `not_running`。入口或清单失效时仍可按已核实身份停止。无法核实或无法确认退出时返回 `unknown` 并说明原因。旧版实例的迁移和清理需用户明确确认。
 
 <!-- 可在此补充团队说明。 -->

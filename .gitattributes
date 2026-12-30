@@ -1,5 +1,1 @@
-app-services-init/** text eol=lf
-docs/*.md text eol=lf
-README.md text eol=lf
-*.json text eol=lf
-*.mjs text eol=lf
+*.md text eol=lf
