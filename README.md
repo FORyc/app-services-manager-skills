@@ -13,13 +13,14 @@
 
 也可在本仓库根目录用第三方安装器执行 `npx skills add ./app-services-init -g -a codex`。Claude Code 把最后一项换成 `claude-code`。
 
-打开业务项目，说“初始化本项目的服务管理”。宿主复制[固定模板](app-services-init/templates/app-services.md)为项目级 `SKILL.md`，并生成 `services.json`。把这两个文件随业务代码提交，团队即可使用项目级 Skill。
+打开业务项目，说“初始化本项目的服务管理”。宿主复制[固定模板](app-services-init/templates/app-services.md)为项目级 `SKILL.md`，在 `services.json` 登记入口和已核验的工具路径，并报告版本、来源与待解决项。这两个文件可随业务代码共享。工具路径优先使用项目 Wrapper 或受限的环境目录引用，保存个人绝对路径前先确认。
 
 已有项目可说“刷新本项目的服务清单”。首次切换旧入口前，宿主核对旧说明和实例状态，无法核实时请用户判断。切换后的刷新按项目 Skill 正文识别新版，保留旧文件。
 
 ## 日常使用
 
-- “列出本项目的服务”“查看 api 的启动入口”。
+- “列出本项目的服务”“查看 api 的运行环境和启动参数”。
+- “以后 api 构建用这个 JDK”“把 web 的 Node 路径改为……”。
 - “把 apps/worker 加进来并编译”“编译 api 和 web”。
 - “启动 api 和 web”“查询 api 状态”“查看全部服务状态”“停止 api”。
 - “查看 web 的启动模式”“以后默认用 dev:local 启动 web”“这次用 start 启动 web”。
