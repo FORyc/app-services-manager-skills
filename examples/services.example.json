@@ -1,0 +1,61 @@
+{
+  "schemaVersion": 1,
+  "runtimeDefaults": {
+    "java": "${JAVA_HOME}/bin/java",
+    "buildJava": "${JAVA_HOME}/bin/java",
+    "maven": "mvnw",
+    "node": "${NVM_BIN}/node",
+    "pnpm": "${PNPM_HOME}/pnpm"
+  },
+  "services": {
+    "api": {
+      "type": "spring-boot",
+      "modulePath": "apps/api",
+      "entry": {
+        "kind": "boot-module",
+        "buildFile": "pom.xml",
+        "mainClass": "com.example.api.ApiApplication"
+      },
+      "jvmArgs": [
+        "-Xms256m",
+        "-Xmx512m",
+        "-Dlabel=local api"
+      ]
+    },
+    "legacy": {
+      "type": "spring-boot",
+      "modulePath": "apps/legacy",
+      "entry": {
+        "kind": "idea-run",
+        "file": ".run/legacy.run.xml",
+        "name": "LegacyApplication"
+      },
+      "runtime": {
+        "java": "/opt/sdks/jdk-8/bin/java"
+      },
+      "jvmArgs": [
+        "-Xmx256m"
+      ]
+    },
+    "@team/web": {
+      "type": "node",
+      "modulePath": "apps/web",
+      "entry": {
+        "kind": "package-script",
+        "script": "dev:local"
+      }
+    },
+    "worker": {
+      "type": "node",
+      "modulePath": "tools/worker",
+      "entry": {
+        "kind": "package-script",
+        "script": "start"
+      },
+      "runtime": {
+        "node": "/opt/sdks/node-20/bin/node",
+        "npm": "/opt/sdks/node-20/bin/npm"
+      }
+    }
+  }
+}

@@ -1,0 +1,229 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const distDir = path.join(repoRoot, "app-services-init");
+const initSkillPath = path.join(distDir, "SKILL.md");
+const templatePath = path.join(distDir, "templates", "app-services.md");
+const readmePath = path.join(repoRoot, "README.md");
+const examplePath = path.join(repoRoot, "examples", "services.example.json");
+
+const TEMPLATE_VERSION_MARKER = "<!-- asm-services-template: v1.1 -->";
+const TEAM_NOTES_SEPARATOR = "<!-- === 团队说明（刷新时保留此行及以下内容）=== -->";
+
+function walkFiles(dir) {
+  const results = [];
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (entry.name === ".git" || entry.name === "node_modules") continue;
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      results.push(...walkFiles(full));
+    } else if (entry.isFile()) {
+      results.push(full);
+    }
+  }
+  return results;
+}
+
+function parseFrontmatter(text) {
+  const normalized = text.replace(/\r\n/g, "\n");
+  const match = normalized.match(/^---\n([\s\S]*?)\n---\n/);
+  assert.ok(match, "Missing valid YAML frontmatter block");
+  const fields = {};
+  for (const line of match[1].split("\n")) {
+    const idx = line.indexOf(":");
+    if (idx > 0) {
+      fields[line.slice(0, idx).trim()] = line.slice(idx + 1).trim();
+    }
+  }
+  return fields;
+}
+
+function assertNoDuplicateJsonKeys(jsonText) {
+  const stack = [];
+  let i = 0;
+  const len = jsonText.length;
+  function skipWs() {
+    while (i < len && /\s/.test(jsonText[i])) i++;
+  }
+  function readString() {
+    assert.equal(jsonText[i], '"');
+    i++;
+    let out = "";
+    while (i < len && jsonText[i] !== '"') {
+      if (jsonText[i] === "\\") {
+        i++;
+        assert.ok(i < len);
+      }
+      out += jsonText[i++];
+    }
+    assert.equal(jsonText[i], '"');
+    i++;
+    return out;
+  }
+  function parseValue() {
+    skipWs();
+    const ch = jsonText[i];
+    if (ch === "{") {
+      i++;
+      const keys = new Set();
+      stack.push(keys);
+      skipWs();
+      if (jsonText[i] === "}") {
+        i++;
+        stack.pop();
+        return;
+      }
+      while (true) {
+        skipWs();
+        const key = readString();
+        assert.ok(!keys.has(key), `Duplicate JSON key detected: ${key}`);
+        keys.add(key);
+        skipWs();
+        assert.equal(jsonText[i], ":");
+        i++;
+        parseValue();
+        skipWs();
+        if (jsonText[i] === ",") {
+          i++;
+          continue;
+        }
+        assert.equal(jsonText[i], "}");
+        i++;
+        stack.pop();
+        return;
+      }
+    } else if (ch === "[") {
+      i++;
+      skipWs();
+      if (jsonText[i] === "]") {
+        i++;
+        return;
+      }
+      while (true) {
+        parseValue();
+        skipWs();
+        if (jsonText[i] === ",") {
+          i++;
+          continue;
+        }
+        assert.equal(jsonText[i], "]");
+        i++;
+        return;
+      }
+    } else if (ch === '"') {
+      readString();
+    } else {
+      while (i < len && !/[\s,\]}]/.test(jsonText[i])) i++;
+    }
+  }
+  parseValue();
+}
+
+test("app-services-init distribution directory is 100% pure Markdown", () => {
+  const files = walkFiles(distDir).map((f) => path.relative(distDir, f).replace(/\\/g, "/")).sort();
+  assert.deepEqual(files, ["SKILL.md", "templates/app-services.md"]);
+});
+
+test("frontmatter is valid for both SKILL.md and templates/app-services.md", () => {
+  const initFm = parseFrontmatter(fs.readFileSync(initSkillPath, "utf8"));
+  assert.equal(initFm.name, "app-services-init");
+  assert.ok(initFm.description && initFm.description.length > 10);
+
+  const tmplFm = parseFrontmatter(fs.readFileSync(templatePath, "utf8"));
+  assert.equal(tmplFm.name, "app-services");
+  assert.ok(tmplFm.description && tmplFm.description.length > 10);
+});
+
+test("template version marker, team-notes separator, and line budget", () => {
+  const tmpl = fs.readFileSync(templatePath, "utf8").replace(/\r\n/g, "\n");
+  const initSkill = fs.readFileSync(initSkillPath, "utf8").replace(/\r\n/g, "\n");
+
+  assert.ok(tmpl.includes(TEMPLATE_VERSION_MARKER), "Missing version marker in templates/app-services.md");
+  assert.ok(tmpl.includes(TEAM_NOTES_SEPARATOR), "Missing team-notes separator in templates/app-services.md");
+  assert.ok(initSkill.includes(TEMPLATE_VERSION_MARKER), "init SKILL.md must reference current template version marker");
+  assert.ok(initSkill.includes(TEAM_NOTES_SEPARATOR), "init SKILL.md must reference fixed team-notes separator");
+  assert.ok(!initSkill.includes("SHA-256"), "init SKILL.md should not rely on manual SHA-256 prefix tables");
+
+  const lineCount = tmpl.trimEnd().split("\n").length;
+  assert.ok(lineCount <= 100, `templates/app-services.md has ${lineCount} lines, expected <= 100`);
+});
+
+test("all relative Markdown links resolve to existing repository targets", () => {
+  const mdFiles = [readmePath, initSkillPath, templatePath];
+  const linkRe = /\[[^\]]+\]\(([^)]+)\)/g;
+
+  for (const file of mdFiles) {
+    const content = fs.readFileSync(file, "utf8");
+    for (const match of content.matchAll(linkRe)) {
+      const target = match[1].trim();
+      if (/^(https?:|mailto:|#)/.test(target)) continue;
+      const cleanTarget = target.split("#")[0];
+      const resolved = path.resolve(path.dirname(file), cleanTarget);
+      assert.ok(
+        fs.existsSync(resolved),
+        `Broken relative link in ${path.relative(repoRoot, file)}: ${target}`
+      );
+    }
+  }
+});
+
+test("examples/services.example.json is valid v1 manifest without duplicate keys or secrets", () => {
+  const raw = fs.readFileSync(examplePath, "utf8");
+  assertNoDuplicateJsonKeys(raw);
+  const data = JSON.parse(raw);
+
+  assert.equal(data.schemaVersion, 1);
+  assert.ok(data.runtimeDefaults && typeof data.runtimeDefaults === "object");
+  assert.ok(data.services && typeof data.services === "object");
+  const serviceKeys = Object.keys(data.services);
+  assert.ok(serviceKeys.length >= 2);
+
+  let hasJava = false;
+  let hasNode = false;
+  let hasRuntimeOverride = false;
+  let hasJvmArgs = false;
+
+  for (const [key, svc] of Object.entries(data.services)) {
+    assert.ok(key.trim() === key && key.length > 0);
+    assert.ok(["spring-boot", "node"].includes(svc.type));
+    assert.equal(typeof svc.modulePath, "string");
+    assert.ok(!svc.modulePath.includes("\\") && !svc.modulePath.includes(".."));
+    assert.ok(svc.entry && typeof svc.entry === "object");
+
+    if (svc.type === "spring-boot") {
+      hasJava = true;
+      assert.ok(["boot-module", "idea-run"].includes(svc.entry.kind));
+      if (Array.isArray(svc.jvmArgs) && svc.jvmArgs.length > 0) hasJvmArgs = true;
+    } else if (svc.type === "node") {
+      hasNode = true;
+      assert.equal(svc.entry.kind, "package-script");
+      assert.equal(typeof svc.entry.script, "string");
+      assert.ok(svc.entry.script.length > 0);
+    }
+
+    if (svc.runtime && Object.keys(svc.runtime).length > 0) {
+      hasRuntimeOverride = true;
+      for (const val of Object.values(svc.runtime)) {
+        assert.equal(typeof val, "string");
+        assert.ok(val.trim().length > 0);
+      }
+    }
+  }
+
+  assert.ok(hasJava && hasNode, "Example must cover both Spring Boot and Node services");
+  assert.ok(hasRuntimeOverride, "Example must demonstrate service-level runtime overrides");
+  assert.ok(hasJvmArgs, "Example must demonstrate Java jvmArgs");
+});
+
+test("all repository text files are UTF-8 without BOM", () => {
+  const files = walkFiles(repoRoot).filter((f) => /\.(md|json|mjs|js|yml|yaml)$/.test(f));
+  for (const file of files) {
+    const buf = fs.readFileSync(file);
+    const hasBom = buf.length >= 3 && buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf;
+    assert.ok(!hasBom, `UTF-8 BOM found in ${path.relative(repoRoot, file)}`);
+  }
+});
