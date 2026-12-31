@@ -1,0 +1,45 @@
+<!-- asm-skill-template: v2.0 -->
+# ASM Core 公共规则底座
+
+本文件供同级 5 个 `asm-*` 功能 Skill 共享引用，所有项目服务清单以同目录 `services.json` 为唯一事实源。本目录不放 `SKILL.md`，不占用斜杠菜单。
+
+## 1. `services.json` v1 结构
+
+合法 JSON（UTF-8 无 BOM、2 空格缩进、无重复键与未知字段）：
+- `schemaVersion`: 数字 `1`。
+- `runtimeDefaults`（可选）与服务级 `runtime`（可选）：扁平路径映射，缺省即继承，不允许 `null`/空串/目录/裸命令/shell 表达式。Java 键：`java`、`buildJava`、`maven`、`gradle`；Node 键：`node`、`npm`/`pnpm`/`yarn`/`bun`。路径优先用工作树内 Wrapper（如 `mvnw`/`gradlew.bat`），其次用 `${JAVA_HOME}`/`${MAVEN_HOME}`/`${GRADLE_HOME}`/`${NVM_SYMLINK}`/`${NVM_BIN}`/`${PNPM_HOME}` 开头的可移植路径，其次用已核验可共享绝对路径。
+- `services`: 非空对象，键为区分大小写的实际服务键，每项包含：
+  - `type`: `spring-boot` 或 `node`
+  - `modulePath`: 工作树相对 `/` 路径（根模块写 `.`，禁止 `..` 与 `\`）
+  - `description`（可选）：简短中文或英文业务说明（供识别与展示）
+  - `aliases`（可选）：口语别名字符串数组（非空、去重，如 `["企业端", "商户后台"]`）
+  - `entry`: `boot-module`（`buildFile` + 可选 `mainClass`）、`idea-run`（共享 XML `file` + `name`）或 `package-script`（非空 `script`）
+  - `jvmArgs`（仅 Java 可选）：字符串数组，保留顺序与引号，不含秘密。
+
+## 2. 目标服务匹配优先级（绝不瞎猜）
+
+根据用户输入定位目标服务时，严格按以下顺序匹配：
+1. 精确匹配 `services` 的**服务键**；
+2. 匹配服务的 `aliases`（忽略大小写）或 `modulePath`；
+3. 结合 `description` 做语义匹配。
+
+唯一命中时直接执行；命中多个候选时，必须列出各候选的「**服务键 + `modulePath` + `description`**」请用户确认，禁止静默猜选。支持多目标批量操作（按首次出现顺序去重，单项失败继续其余项并逐项报告）。
+
+## 3. 工具解析顺序
+
+只核验当前动作所需工具，解析顺序：**服务 `runtime` → 项目 `runtimeDefaults` → 原生发现**（`buildJava` 缺省时复用兼容 `java` 或独立发现）。显式绑定与项目约束冲突时请用户确认，不静默改选，不自动下载工具或切换全局版本。
+
+## 4. 本机状态目录与跨会话归属核验
+
+本机运行态与日志**严禁写入 Git 工作区**，统一按工作树真实路径哈希隔离存放：
+- **POSIX**：`~/.cache/asm-skills/<worktree-hash>/`
+- **Windows**：`%LOCALAPPDATA%\asm-skills\<worktree-hash>\`
+
+每服务维护 `<serviceId>.state.json`（含 `worktree`、`serviceId`、`pid`、`startedAt`、`cmdFingerprint`、`logFile`）与 `<serviceId>.log`。
+- **归属核验**：同会话优先用宿主任务句柄；跨会话读取 `<serviceId>.state.json`，只要 **PID 存活且启动时间或命令行特征（`cmdFingerprint`）与记录匹配**，即视为归属确认。已存活报 `already_running` / `running`，已退出报 `not_running`；仅当 PID 复用不匹配、状态缺失或权限不足时返回 `unknown` 并说明原因。
+- **严禁误杀外部进程**：禁止仅凭裸端口、进程名或未核验 PID 停止任何进程。
+
+## 5. 就绪语义与强制脱敏
+
+- **就绪语义**：`running` 仅表示受管进程存活，不等同于业务就绪；需确认就绪时按需探测端口监听（标明 `port_listening`）或健康端点（标明 `ready`）并说明依据。
+- **强制脱敏**：向用户展示任何日志、启动命令或环境变量前，必须对 `Bearer`/`Basic` Token、`password`/`secret`/`api_key`、URL/JDBC 凭据及私钥块做脱敏掩码。

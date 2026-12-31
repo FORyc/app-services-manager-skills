@@ -8,13 +8,19 @@
     "pnpm": "${PNPM_HOME}/pnpm"
   },
   "services": {
-    "api": {
+    "pino-ent-svc": {
       "type": "spring-boot",
-      "modulePath": "apps/api",
+      "modulePath": "services/pino-enterprise",
+      "description": "企业端与商户管理后台接口",
+      "aliases": [
+        "企业端",
+        "enterprise",
+        "商户后台"
+      ],
       "entry": {
         "kind": "boot-module",
         "buildFile": "pom.xml",
-        "mainClass": "com.example.api.ApiApplication"
+        "mainClass": "com.example.enterprise.EnterpriseApplication"
       },
       "jvmArgs": [
         "-Xms256m",
@@ -25,6 +31,11 @@
     "legacy": {
       "type": "spring-boot",
       "modulePath": "apps/legacy",
+      "description": "历史订单兼容服务（JDK 8）",
+      "aliases": [
+        "老订单",
+        "legacy-order"
+      ],
       "entry": {
         "kind": "idea-run",
         "file": ".run/legacy.run.xml",
@@ -40,6 +51,12 @@
     "@team/web": {
       "type": "node",
       "modulePath": "apps/web",
+      "description": "管理后台前端应用",
+      "aliases": [
+        "前端",
+        "web",
+        "管理端"
+      ],
       "entry": {
         "kind": "package-script",
         "script": "dev:local"
@@ -48,6 +65,10 @@
     "worker": {
       "type": "node",
       "modulePath": "tools/worker",
+      "description": "异步任务与消息消费工作进程",
+      "aliases": [
+        "任务进程"
+      ],
       "entry": {
         "kind": "package-script",
         "script": "start"
