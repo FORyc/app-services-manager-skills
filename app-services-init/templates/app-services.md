@@ -9,10 +9,10 @@ description: 列出、补录、构建、启停或查询本项目的 Spring Boot 
 
 ## 按请求操作
 
-- **列出和查询**。列出实际服务键、类型、模块，核验入口。按实际键或项目相对目录定位。命中多个服务时列出键和入口供选择。“查看 api 的运行环境和启动参数”只读核验工具、参数来源及配置推导的下次启动参数，说明版本、适用性及待解决项，隐藏敏感值。
+- **列出和查询**。列出实际服务键、类型、模块，核验入口。按实际键或项目相对目录定位。命中多个服务时列出键和入口供选择。“查看 api 的运行环境和启动参数”只读核验有效路径、来源（服务覆盖、项目默认或原生发现）、版本及下次启动参数，说明适用性和待解决项，隐藏敏感值。
 - **核实运行中的实例**。仅在用户明确要求时，先通过宿主已确认归属的任务定位实际子进程及可用启动信息。确认归属和权限后，Java 可在本机用同一 JDK 的 `jcmd <pid> VM.command_line` 定向查询该 JVM，Node 则核对实际执行脚本的子进程，npm 启动器的信息不能作为业务进程的证据。区分原始启动记录与当前可证实的参数，原始输出只在本机筛选脱敏后展示。证据不足时说明未知，禁止枚举整机命令行或环境。初始化从项目配置推导参数，不为此启动服务或探测进程。
-- **补录**。“把 apps/worker 加进来并编译”或“编译 worker”先查已有条目。缺少条目时，只读核验目标入口和所需工具。只增加目标条目，重读核验后再按请求构建。明确要求补录时可保存已核验的工具路径。核验失败时只撤回自己刚写且未被改动的项，构建失败时保留有效绑定。
-- **修改工具路径**。“以后 api 构建用这个 JDK”或“把 web 的 Node 路径改为……”先核验目标和兼容性，只改指定的 `runtime` 项。旧 v1 缺少 `runtime` 时仍可即时解析。过期路径重新核验并说明，需改选时请用户明确选择。仅在明确接入、刷新、补录或要求修改时保存路径。只读查询、普通构建和启动不写入路径。状态和停止不探测工具。
+- **补录**。“把 apps/worker 加进来并编译”或“编译 worker”先查已有条目。缺少条目时，只读核验目标入口和所需工具。只增加目标条目，明确要求补录时可保存必要的工具覆盖。重读核验后再按请求构建。核验失败时只撤回自己刚写且未被改动的项，构建失败时保留有效绑定。
+- **调整工具路径**。“把项目默认运行 JDK 设为……”只改 `runtimeDefaults.java`。“只让 legacy 用 JDK 8”只改该服务的 `runtime.java`。“让 legacy 的运行 JDK 恢复项目默认”删除该字段。写前按“安全写入”核验，当前实例保持原配置。只读查询、普通构建和启动不保存解析结果，状态和停止不探测工具。
 - **构建、启动和停止**。至少指定一个目标。批量按首次出现顺序去重，逐项执行并报告，失败后继续，保留已经成功的操作。单项给单个结果，批量给逐项结果。构建成功记为 `built`，操作失败附原因并报告本批有失败。单独启动使用已有产物，单独构建结束后直接报告结果。
 - **Node 启动模式**。从当前包列出默认脚本、它是否有效和可选键。候选包含可自动发现的启动脚本和仍有效的默认脚本。用户也可明确选择包内其他非空脚本。更新默认值只修改 `entry.script`，可修复失效默认值。“这次用 start 启动 web”仅覆盖本次，可在默认值失效时用于启动。批量的一次性模式逐项核验，Java 项报告不适用。已运行的实例保持原模式，切换运行实例需先停止再启动。
 
@@ -39,7 +39,9 @@ description: 列出、补录、构建、启停或查询本项目的 Spring Boot 
 
 Java 服务可有 `jvmArgs` 字符串数组，新项默认 `[]`，已有清单省略时按空数组使用。保留数组顺序、重复项、引号和内嵌空格。Node 项没有该字段。源 VM 和应用参数、环境值、实例凭据和脚本正文留在原处。
 
-每项可有 `runtime`，键是工具名，值是单个可执行文件或包装器的路径字符串。Java 项可用 `java`（运行 JDK 的 `bin/java[.exe]`，从同一 JDK 找 `jar`）、`buildJava`（独立构建 JDK 的 `bin/java[.exe]`）、`maven` 或 `gradle`。构建 JDK 相同可省略 `buildJava`。Node 项可用 `node` 及实际包管理器的键 `npm`、`pnpm`、`yarn` 或 `bun`。包管理器路径也可指向下文规定的官方 CLI JS 入口。找不到工具时省略该键并报告，整个映射也可省略。
+可选的顶层 `runtimeDefaults` 保存项目工具路径，每个服务可用可选的 `runtime` 逐字段覆盖。两者都是扁平映射，值是单个可执行文件或包装器的路径字符串。Java 键为 `java`（运行 JDK 的 `bin/java[.exe]`，从同一 JDK 找 `jar`）、`buildJava`（构建启动 JDK 的 `bin/java[.exe]`）、`maven`、`gradle`。Node 键为 `node` 及实际包管理器的 `npm`、`pnpm`、`yarn` 或 `bun`，管理器也可用下文规定的官方 CLI JS 入口。
+
+缺省字段才继承，清除覆盖时删除该字段。路径映射不接受 `null` 或空字符串。两层映射均可省略，工具未定位时保留服务并报告。旧 v1 清单中的 `runtime` 保留为服务覆盖。入口、`jvmArgs`、IDEA 环境和参数、Node 默认或临时脚本模式仍按服务处理。
 
 - 优先保存经核验的项目内构建 Wrapper 路径，相对于工作树，用 `/`，如 POSIX 的 `mvnw`、`gradlew`，或 Windows 的 `mvnw.cmd`、`gradlew.bat`。相对路径不用于搜索 PATH，目标必须在工作树内。
 - 其次可用已验证的环境目录引用，开头仅允许一个 `${变量名}/`，后接目录内的文件路径。允许的变量是 `JAVA_HOME`、`MAVEN_HOME`、`GRADLE_HOME`、`NVM_SYMLINK`、`NVM_BIN`、`PNPM_HOME`。只取对应变量，须为绝对目录，按文件路径解析后核验目标、工具身份与版本。
@@ -48,42 +50,57 @@ Java 服务可有 `jvmArgs` 字符串数组，新项默认 `[]`，已有清单�
 ```json
 {
   "schemaVersion": 1,
+  "runtimeDefaults": {
+    "java": "${JAVA_HOME}/bin/java.exe",
+    "buildJava": "${JAVA_HOME}/bin/java.exe",
+    "maven": "mvnw.cmd",
+    "node": "${NVM_SYMLINK}/node.exe",
+    "pnpm": "${NVM_SYMLINK}/pnpm.cmd"
+  },
   "services": {
     "api": {
       "type": "spring-boot",
       "modulePath": "apps/api",
       "entry": { "kind": "boot-module", "buildFile": "pom.xml", "mainClass": "demo.Api" },
-      "jvmArgs": ["-Dlabel=local api", "-ea", "-ea"],
-      "runtime": {
-        "java": "D:/Team SDKs/Java 8/bin/java.exe",
-        "buildJava": "${JAVA_HOME}/bin/java.exe",
-        "maven": "mvnw.cmd"
-      }
+      "jvmArgs": ["-Dlabel=local api", "-ea", "-ea"]
     },
-    "api preview": {
+    "legacy": {
       "type": "spring-boot",
-      "modulePath": "apps/api",
-      "entry": { "kind": "idea-run", "file": ".run/api.run.xml", "name": "api preview" },
-      "jvmArgs": []
+      "modulePath": "apps/legacy",
+      "entry": { "kind": "idea-run", "file": ".run/legacy.run.xml", "name": "Legacy" },
+      "runtime": { "java": "D:/Team SDKs/Java 8/bin/java.exe" }
     },
     "@team/web": {
       "type": "node",
       "modulePath": "apps/web",
-      "entry": { "kind": "package-script", "script": "dev:local" },
+      "entry": { "kind": "package-script", "script": "dev:local" }
+    },
+    "worker": {
+      "type": "node",
+      "modulePath": "tools/worker",
+      "entry": { "kind": "package-script", "script": "start" },
       "runtime": {
-        "node": "${NVM_SYMLINK}/node.exe",
-        "pnpm": "${NVM_SYMLINK}/pnpm.cmd"
+        "node": "D:/Team SDKs/Node 20/node.exe",
+        "npm": "D:/Team SDKs/Node 20/npm.cmd"
       }
     }
   }
 }
 ```
 
-示例为 Windows 工作树，`mvnw.cmd` 位于项目根，`JAVA_HOME` 指向适配构建的 JDK。只有候选文件及调用关系已核验时才使用这些路径。
+示例中 `JAVA_HOME` 指向 JDK 17，根目录的 `mvnw.cmd` 属于两个 Java 服务的 reactor。legacy 用 JDK 8 启动，仍继承 JDK 17 构建。web 的 workspace 使用共同的 Node 和 pnpm。独立的 worker 声明 npm 并使用自己的 Node。
 
 ### 安全写入
 
 保留已有服务键、有效的手选入口、完整 `jvmArgs` 和团队说明。发现失效引用时请用户确认重绑或移除。已有项目扫空、清单无效、同名手写说明、已知用户删除或手工维护的数据须先保护，刷新不自动恢复已知删除项。可用工作树差异或现有项目说明辨认用户改动。无法判断归属时先确认。
+
+首次接入只按项目明确的默认、根声明、共同 Wrapper 或同一适用范围内无歧义的共同证据给出默认。扫描顺序和多数结果不构成证据。仅保存已核验、适合共享的字段，局部差异写覆盖。证据冲突时记录可核实的例外或请用户确认项目默认。
+
+全量刷新可为范围内新增服务和原来继承或缺工具的已有服务，补入有明确原生证据且通过核验的必要路径。旧 v1 省略 `runtime` 的服务也可在工具定位后补齐。定向补录只改目标。刷新和补录保留项目默认、显式覆盖及仍有效的继承，显式绑定与新约束冲突时请用户处理。旧项目首次写入 `runtimeDefaults` 时，由初始化 Skill 先核验并升级项目说明，与清单一起发布。
+
+修改默认前，按服务与动作预演所有实际继承者的有效工具和入口，核验硬约束及连带影响，例如未设置 `buildJava` 时的 JDK 回退、Node 与包管理器的兼容性。只写用户指定的默认字段。保留显式绑定，即使写法恰好与默认相同。删除服务覆盖前也要核验恢复继承后的结果。
+
+“把共同环境收为项目默认”须先列出归并前后的有效工具、入口和受影响服务。确认原行为不变后，写入共有字段，只移除可证实能归并或用户明确同意移除的同字段重复绑定。保留例外、已知固定值和语义不同的绑定。绝对路径和环境目录引用即使当前指向同一文件，仍各自保留。
 
 写前重读，保留其他修改。无语义变化时保留原字节和时间戳，LF 与 CRLF 等价。新增清单用 UTF-8 无 BOM、两空格缩进、LF 和末尾换行，新清单服务键按 UTF-16 码元升序。使用宿主的条件写入或独占写入能力，有冲突则重读核验后再写。首次发布可在目标同级暂存并在核验后发布完整目录。写入或核验失败时保留原件，只撤回可确认属于本次且未被更改的修改。
 
@@ -96,19 +113,20 @@ Java 服务可有 `jvmArgs` 字符串数组，新项默认 `[]`，已有清单�
 
 ## 定位运行工具
 
-1. **先核对约束，再选工具。** Java 启动核对共享 IDEA 指定 JDK、项目声明及 JAR 兼容性，支持 Java 8。构建另查 Maven/Gradle 所需的启动 JDK、项目 toolchain 和编译目标。以 `buildJava` 记录不同的构建启动 JDK。编译目标版本不能据以指定精确 JDK，编译 toolchain 仍按项目配置。Node 从包和 workspace 向上检查 `.nvmrc`、`.node-version` 和适用的 `engines.node`。包管理器从模块向根逐级确认，每级先读 `packageManager`，再查 pnpm、Yarn、Bun、npm 的实际锁文件，均无时用 npm。证据冲突请用户确认。
-2. **保留明确选择。** 本次明确要求改用兼容工具时按请求办理，否则先核验已有绑定。没有绑定时优先用已核实的共享 IDEA JDK、项目指定环境或项目 Wrapper。Wrapper 只沿目标模块到所属 Maven reactor 或 Gradle 构建根的目录查找，不借用并列模块的。再查相关目录变量和 PATH。查询 Java/Maven 服务时，Windows 可运行 `Get-Command -Name java,mvn -All -CommandType Application`，POSIX 可运行 `command -v java`，并用 `type -a java` 查其他候选。按服务只查所需工具，核对文件、权限、来源及版本管理器链接的当前真实目标。首个 PATH 命中只是候选。
-3. **只读核验版本。** 读 JDK 根的 `release`、对应 Wrapper 的 `.mvn/wrapper/maven-wrapper.properties` 或 `gradle/wrapper/gradle-wrapper.properties` 中的发行版配置，以及 Windows 可执行文件的版本信息。必要时在确认无副作用后对可信本机可执行文件用 `java -version` 或 `node --version`。如果环境注入可能触发额外行为或回显敏感值，使用安装元数据。初始化不运行项目 Wrapper、Gradle 任务、包脚本或来源不明的二进制，不下载工具或切换全局版本。报告版本来源、未核验版本和未定位项。本机检测到的版本仅供本次核验。
-4. **换机重新核对。** 可临时采用同一来源的匹配平台文件，例如同个 Wrapper 配置对应的 `mvnw` 与 `mvnw.cmd`，或者同一 `JAVA_HOME` 引用对应的 `bin/java` 与 `bin/java.exe`。验证来源、兼容性和真实文件后使用，普通刷新保留原共享绑定。若要换工具、遇到不兼容、原路径真正失效或候选有歧义，说明情况并请用户选择，避免不同平台来回改写清单。
+1. **确定动作所需工具与约束。** Java 启动核对共享 IDEA 指定 JDK、项目声明及 JAR 兼容性，支持 Java 8。构建按实际入口确定 Maven 或 Gradle，再查构建启动 JDK、项目 toolchain 和编译目标。编译目标不能据以指定精确 JDK。Node 先核实目标包是否确属该 workspace，以及锁文件和版本声明的来源，在所属范围内逐级查 `.nvmrc`、`.node-version`、`engines.node`、`packageManager` 和锁文件。每级优先管理器声明，均无时用 npm。同一 workspace 的声明冲突须说明并消歧，默认路径不能替代这个判断。独立包按自身要求。确定管理器后核验声明版本，只取同名字段及所需的 `node`，Bun 原生运行且入口不依赖 Node 时无需核验 Node。
+2. **逐字段解析。** 所需字段依次取服务覆盖、项目默认、按原生证据发现的路径。`buildJava` 缺省时按下文“构建 JDK”处理。只核验实际需要的字段，无关工具即使缺失或不可用也不阻塞。核验共享 IDEA 指定 JDK、项目版本和 Wrapper 归属等硬约束。项目默认与约束冲突时，只能采用符合明确原生证据且已核实的服务例外并说明。显式服务绑定冲突、版本不兼容或无法验证时请用户处理，避免静默改选。仅在授权写入时才保存例外。
+3. **核验候选。** 优先查已明确的项目环境或 Wrapper。各层绑定的 Wrapper 都须属于目标 Maven reactor 或 Gradle 构建根，发现时只沿模块到所属构建根查找。再查相关目录变量和 PATH。Windows 可运行 `Get-Command -Name java,mvn -All -CommandType Application`，POSIX 可运行 `command -v java` 和 `type -a java`。核对文件、权限、来源及版本管理器链接的当前真实目标。首个 PATH 命中只是候选。
+4. **只读核验版本。** 读 JDK 根的 `release`、对应 Wrapper 的 `.mvn/wrapper/maven-wrapper.properties` 或 `gradle/wrapper/gradle-wrapper.properties` 中的发行版配置，以及 Windows 可执行文件的版本信息。必要时在确认无副作用后对可信本机可执行文件用 `java -version` 或 `node --version`。如果环境注入可能触发额外行为或回显敏感值，使用安装元数据。初始化不运行项目 Wrapper、Gradle 任务、包脚本或来源不明的二进制，不下载工具或切换全局版本。报告版本来源、未核验版本和未定位项。本机检测到的版本仅供本次核验。
+5. **换机重新核对。** 可临时采用同一来源的匹配平台文件，例如同个 Wrapper 配置对应的 `mvnw` 与 `mvnw.cmd`，或者同一 `JAVA_HOME` 引用对应的 `bin/java` 与 `bin/java.exe`。验证来源、兼容性和真实文件后使用，普通刷新保留原共享绑定。若要换工具、原路径失效或候选有歧义，说明情况并请用户选择。
 
 ## 原生构建与运行
 
-只核验本次动作所需的工具，缺构建工具时仍可启动已有匹配 JAR、查询状态或停止实例。将已选可执行文件、参数数组、工作目录和环境分别传给宿主。`JAVA_HOME`、`PATH` 等调整只应用到目标子进程。各数组元素保留完整参数。Windows 包装器要核验转义，无法可靠传参时报告原因。
+只核验本次动作所需的工具，缺构建工具时仍可启动已有匹配 JAR、查询状态或停止实例。将已选可执行文件、参数数组、工作目录和环境分别传给宿主。先以本次宿主原始环境解析路径引用，再为目标子进程设置 `JAVA_HOME`、`PATH`，避免服务的运行 JDK 改写继承的构建 JDK 引用。各数组元素保留完整参数。Windows 包装器要核验转义，无法可靠传参时报告原因。
 
-- **构建 JDK**。两种 Java 构建都用 `buildJava` 指向的 JDK。省略时优先核验并复用 `java` 所在 JDK，也可按需独立定位兼容构建 JDK。检查包装器、构建工具和工具链配置实际会采用哪个 JDK。
+- **构建 JDK**。Maven 和 Gradle 都先取服务的 `buildJava`，再取项目的 `buildJava`，两处均缺省时才复用兼容的有效 `java` 或独立发现构建 JDK。服务只覆盖 `java` 时，项目已设的 `buildJava` 仍生效。检查包装器、构建工具和工具链配置实际会采用哪个 JDK。
 - **Maven 构建**。先确认当前项目全部 Java 服务均已停止，包含受管实例、IDE 和外部启动的服务。仍在运行或无法核实时只做静态检查，说明原因并提醒用户手动重启受影响的服务。用选定的 Wrapper 或安装版。独立模块在自身目录执行 `package`。通过 POM 的 `modules` 找所属 reactor，从其根用 `-pl` 选择目标并加 `-am`。
 - **Gradle 构建**。使用选定的 Wrapper 或安装版和兼容的构建 JDK。从所属构建根按实际构建文件选择完整的 `bootJar` 任务路径，核对 `settings.gradle[.kts]` 中的模块声明和 `projectDir` 映射。映射无法静态确定时，可在构建获授权后用 Gradle 的项目查询核实。共享 IDEA 模块的构建文件不能唯一确定时，请用户确认所用构建入口。
-- **Node 构建和启动**。在包目录使用选定的包管理器，项目依赖须已就绪。构建参数是 `run` 和 `build`，启动参数是 `run` 和核验后的脚本键。核对包管理器本身与脚本分别会用哪个 Node。Windows 的 `npm.cmd`、`pnpm.cmd` 可能优先调用同目录的 `node.exe`，仅调整 PATH 无法保证一致。若已验证兼容安装的官方 CLI JS 入口，可把该文件记在对应的包管理器键中，例如 `runtime.npm` 指向安装内的 `npm/bin/npm-cli.js`。用选定的 `runtime.node` 作可执行文件，CLI 路径作第一个参数，再传 `run` 和脚本键，目标子进程 PATH 优先使用同一 Node 目录。禁止猜测入口或使用任意项目 JS。无法核实兼容时请用户更换匹配的工具入口。
+- **Node 构建和启动**。在包目录使用有效的包管理器，项目依赖须已就绪。构建参数是 `run` 和 `build`，启动参数是 `run` 和核验后的脚本键。使用 Node 时，核对管理器和脚本分别会用哪个 Node。Windows 的 `npm.cmd`、`pnpm.cmd` 可能优先调用同目录的 `node.exe`，仅调整 PATH 无法保证一致。已验证属于兼容安装的官方 CLI JS（如 `npm/bin/npm-cli.js`）可作为管理器字段路径。用解析出的 `node` 作可执行文件，CLI 路径作第一个参数，再传 `run` 和脚本键，目标子进程 PATH 优先使用同一 Node 目录。禁止猜测入口或使用任意项目 JS。无法核实兼容或子包要求不同版本时，请用户确认已核验的匹配入口或服务覆盖。
 
 ### Java 启动
 
