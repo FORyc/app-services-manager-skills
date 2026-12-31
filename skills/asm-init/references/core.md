@@ -1,9 +1,8 @@
-<!-- asm-skill-template: v2.0 -->
 # ASM Core 公共规则底座
 
-本文件供同级 5 个 `asm-*` 功能 Skill 共享引用，所有项目服务清单以同目录 `services.json` 为唯一事实源。本目录不放 `SKILL.md`，不占用斜杠菜单。
+本文件由用户级 6 个 `asm-*` Skill 共享引用。业务项目只维护一份宿主无关的 `<worktree>/.asm/services.json` 作为唯一事实源，并可按需在 `<worktree>/.asm/rules/<action>.md` 补充按动作生效的团队定制规则（随 Git 共享）。
 
-## 1. `services.json` v1 结构
+## 1. `.asm/services.json` v1 结构
 
 合法 JSON（UTF-8 无 BOM、2 空格缩进、无重复键与未知字段）：
 - `schemaVersion`: 数字 `1`。
@@ -31,7 +30,11 @@
 
 当 `entry.kind` 为 `idea-run` 时，启动或查环境**必须实时读取** `entry.file`（`.run/*.run.xml` 或 `.idea/runConfigurations/*.xml`）中同名配置的以下字段：`ACTIVE_PROFILES`（转为 `-Dspring.profiles.active=...`）、`VM_PARAMETERS`、`PROGRAM_PARAMETERS`、`WORKING_DIRECTORY`、`envs` 及 `ALTERNATIVE_JRE_PATH`（启用时）。
 
-## 4. 本机状态目录与跨会话归属核验
+## 4. 项目级按动作定制（`.asm/rules/<action>.md`）
+
+各功能 Skill（`status` / `build` / `start` / `stop` / `logs`）执行前，若 `<worktree>/.asm/rules/<action>.md` 存在，先读取并遵循其中的项目团队补充规则（如启动前依赖检查、构建跳过单测、额外日志脱敏字段等），但不得违反本底座的防误杀与脱敏红线。
+
+## 5. 本机状态目录与跨会话归属核验
 
 本机运行态与日志**严禁写入 Git 工作区**，统一按工作树真实路径哈希隔离存放：
 - **POSIX**：`~/.cache/asm-skills/<worktree-hash>/`
@@ -41,7 +44,7 @@
 - **归属核验**：同会话优先用宿主任务句柄；跨会话读取 `<serviceId>.state.json`，只要 **PID 存活且启动时间或命令行特征（`cmdFingerprint`）与记录匹配**，即视为归属确认。已存活报 `already_running` / `running`，已退出报 `not_running`；仅当 PID 复用不匹配、状态缺失或权限不足时返回 `unknown` 并说明原因。
 - **严禁误杀外部进程**：禁止仅凭裸端口、进程名或未核验 PID 停止任何进程。
 
-## 5. 就绪语义与强制脱敏
+## 6. 就绪语义与强制脱敏
 
 - **就绪语义**：`running` 仅表示受管进程存活，不等同于业务就绪；需确认就绪时按需探测端口监听（标明 `port_listening`）或健康端点（标明 `ready`）并说明依据。
 - **强制脱敏**：向用户展示任何日志、启动命令或环境变量前，必须对 `Bearer`/`Basic` Token、`password`/`secret`/`api_key`、URL/JDBC 凭据及私钥块做脱敏掩码。

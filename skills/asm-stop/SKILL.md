@@ -2,18 +2,15 @@
 name: asm-stop
 description: 跨会话核验进程归属并安全停止指定的受管服务进程树，严禁误杀外部进程。
 ---
-<!-- asm-skill-template: v2.0 -->
 
 # 安全停止服务（asm-stop）
 
-读取 `../_asm-core/services.json` 并遵循 [../_asm-core/core.md](../_asm-core/core.md)。
+读取当前工作树下的 `.asm/services.json`（不存在则提示先执行 `/asm-init` 或 `$asm-init`），遵循 [../asm-init/references/core.md](../asm-init/references/core.md)；若存在 `.asm/rules/stop.md` 则一并遵循。
 
 支持命令式与自然语言：`/asm-stop <target...>`、`/asm-stop all`、“停止 api 和前端”。
 
 ## 执行步骤
-1. 按公共匹配优先级解析目标；`all` 遍历 `services.json` 中全部服务键。
+1. 按公共匹配优先级解析目标；`all` 遍历 `.asm/services.json` 中全部服务键。
 2. 通过同会话宿主任务句柄或本机状态目录下的 `<serviceId>.state.json` 核验归属（PID 存活且启动时间或 `cmdFingerprint` 匹配）。
 3. 已确认归属时优雅停止整棵受管进程树，确认退出后返回 `stopped`；核实已退出返回 `not_running`。
 4. 若状态缺失、PID 复用不匹配或权限不足，返回 `unknown` 并说明原因，**严禁仅凭端口或进程名误杀外部进程**。
-
-<!-- === 团队说明（刷新时保留此行及以下内容）=== -->

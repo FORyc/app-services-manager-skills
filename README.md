@@ -1,36 +1,51 @@
 # ASM Skills
 
-用命令式入口或自然语言管理 Spring Boot 与 Node.js 服务的全生命周期（初始化、状态与就绪查询、编译构建、启停、日志排障）。采用 **「1 个用户级初始化入口 + 1 个共享底座 + 5 个高频薄功能入口」** 架构，**100% 纯 Markdown 分发、纯 Java 项目零 Node.js 依赖**。
+用命令式入口或自然语言管理 Spring Boot 与 Node.js 服务的全生命周期（初始化、状态与就绪查询、编译构建、启停、日志排障）。采用 **「6 个用户级全局 Skill + 业务仓 `.asm/` 纯数据与按动作定制」** 架构，**100% 纯 Markdown 分发、纯 Java 项目零 Node.js 依赖**。
 
-## 安装（只需做一次）
+> **为什么 6 个 Skill 全装在用户级？**  
+> Codex CLI 与 Claude Code 仅在会话启动时扫描加载 Skill 菜单。全量装在用户级后，在新项目里跑完 `/asm-init`（或 `$asm-init`）的**下一秒**，当前会话即可直接调用 `/asm-status`、`/asm-start`、`/asm-logs`，**无需重开会话**；同时升级 Skill 只需更新一次用户目录，且 Codex 与 Claude Code 共享同一份 `.asm/services.json`。
 
-将整个 [`asm-init/` 文件夹](asm-init/)（保留其中的 `templates/` 子目录）复制到宿主的用户技能目录：
+## 安装（一次装全 6 个入口）
 
-| 宿主 | 用户安装位置 | 业务项目生成位置 |
-| --- | --- | --- |
-| Codex CLI | `~/.agents/skills/asm-init/` | `.agents/skills/` |
-| Claude Code | `~/.claude/skills/asm-init/` | `.claude/skills/` |
+### 方式一：`npx skills` 一键安装（推荐）
 
-也可在本仓库根目录使用第三方安装器：`npx skills add ./asm-init -g -a codex`（Claude Code 将最后一项换为 `claude-code`）。
+```bash
+# 从当前仓库根目录安装（Codex CLI）
+npx skills add ./skills -g -a codex
 
-## 初始化与项目内目录结构
-
-在宿主中打开业务项目，运行 `/asm-init`（Codex 为 `$asm-init`）或说“用 asm-init 初始化本项目的服务管理”。初始化会在项目技能目录下生成可提交 Git 共享的结构：
-
-```text
-.agents/skills/               # Claude Code 为 .claude/skills/
-├── _asm-core/                # 共享底座（无 SKILL.md，不占斜杠菜单）
-│   ├── services.json         # 全项目唯一服务清单（含 description / aliases / runtimeDefaults / runtime / jvmArgs）
-│   └── core.md               # 公共规则（匹配优先级、本机状态目录、跨会话归属核验、脱敏）
-├── asm-status/SKILL.md       # 严格只读：列服务、查状态/就绪、查工具环境与运行中实际参数
-├── asm-build/SKILL.md        # 编译构建：Maven / Gradle / Node
-├── asm-start/SKILL.md        # 启动/重启：支持 Node 一次性脚本覆盖与日志落盘
-├── asm-stop/SKILL.md         # 安全停止：跨会话核验进程树，严禁误杀外部进程
-└── asm-logs/SKILL.md         # 严格只读：看本机日志、排障与强制脱敏
+# Claude Code
+npx skills add ./skills -g -a claude-code
 ```
 
-- **精准服务识别**：每个服务在 [examples/services.example.json](examples/services.example.json) 中均可配置 `description` 与 `aliases`（如 `"aliases": ["企业端", "商户后台"]`），匹配优先级为 `服务键 → aliases / modulePath → description`；多候选时列出清单供选择，绝不瞎猜。
-- **独立定制与安全升级**：5 个 `asm-*` 入口底部均有固定分隔线 `<!-- === 团队说明（刷新时保留此行及以下内容）=== -->`，可按动作单独写团队规则；执行 `/asm-init refresh` 时仅更新分隔线以上内容，团队说明与手工补充的 `description`/`aliases` 全部原样保留。
+也可直接从 GitHub 远程安装：
+
+```bash
+npx skills add https://github.com/FORyc/app-services-manager-skills/tree/kettu/skill-markdown/skills -g -a codex
+```
+
+### 方式二：纯手动复制（无 Node.js 环境）
+
+将 [`skills/`](skills/) 下的 **6 个文件夹**（`asm-init`、`asm-status`、`asm-build`、`asm-start`、`asm-stop`、`asm-logs`，保留 `asm-init/references/core.md`）复制到对应用户技能目录：
+- **Codex CLI**：`~/.agents/skills/`（Windows：`C:\Users\Admin\.agents\skills\`）
+- **Claude Code**：`~/.claude/skills/`（Windows：`C:\Users\Admin\.claude\skills\`）
+
+## 业务项目内目录结构（极其干净，可提交 Git 共享）
+
+在业务项目内运行 `/asm-init`（Codex 为 `$asm-init`），项目根目录仅生成数据与可选定制文件：
+
+```text
+<project-root>/.asm/
+├── services.json          # 全项目唯一服务清单（参考 examples/services.example.json）
+└── rules/                 # 可选：按动作独立定制团队规则，随 Git 共享
+    ├── status.md
+    ├── build.md
+    ├── start.md
+    ├── stop.md
+    └── logs.md
+```
+
+- **精准服务识别**：每个服务可在 [examples/services.example.json](examples/services.example.json) 中配置 `description` 与 `aliases`（如 `"aliases": ["企业端", "商户后台"]`），匹配优先级为 `服务键 → aliases / modulePath → description`；多候选列出清单不瞎猜，全量刷新原样保留手工备注。
+- **IDEA 配置实时读取**：`idea-run` 服务启动与查环境时实时读取 `.run/*.run.xml` 中的 `ACTIVE_PROFILES`、`VM_PARAMETERS`、`PROGRAM_PARAMETERS`、`WORKING_DIRECTORY`、`envs`；仅存于私有 `.idea/workspace.xml` 时初始化会明确提醒。
 - **本机运行态隔离**：`<serviceId>.state.json` 与 `<serviceId>.log` 统一写入本机缓存目录（POSIX `~/.cache/asm-skills/<hash>/`，Windows `%LOCALAPPDATA%\asm-skills\<hash>\`），绝不污染 Git 工作区。
 
 ## 日常使用速查（命令式 / 自然语言均支持）
@@ -46,7 +61,7 @@
 
 ## 本仓维护自检
 
-`asm-init/` 分发目录保持 100% 纯 Markdown 零依赖。本仓库根目录提供零第三方依赖的维护自检脚本：
+`skills/` 分发目录保持 100% 纯 Markdown 零依赖。本仓库根目录提供零第三方依赖的维护自检脚本：
 
 ```bash
 node --test test/verify.test.mjs

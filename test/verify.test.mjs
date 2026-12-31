@@ -5,16 +5,19 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const distDir = path.join(repoRoot, "asm-init");
-const initSkillPath = path.join(distDir, "SKILL.md");
-const coreDir = path.join(distDir, "templates", "_asm-core");
-const coreDocPath = path.join(coreDir, "core.md");
+const skillsDir = path.join(repoRoot, "skills");
+const initSkillPath = path.join(skillsDir, "asm-init", "SKILL.md");
+const coreDocPath = path.join(skillsDir, "asm-init", "references", "core.md");
 const readmePath = path.join(repoRoot, "README.md");
 const examplePath = path.join(repoRoot, "examples", "services.example.json");
 
-const ACTION_SKILLS = ["asm-status", "asm-build", "asm-start", "asm-stop", "asm-logs"];
-const TEMPLATE_VERSION_MARKER = "<!-- asm-skill-template: v2.0 -->";
-const TEAM_NOTES_SEPARATOR = "<!-- === 团队说明（刷新时保留此行及以下内容）=== -->";
+const ACTION_SKILLS = [
+  { name: "asm-status", rule: ".asm/rules/status.md" },
+  { name: "asm-build", rule: ".asm/rules/build.md" },
+  { name: "asm-start", rule: ".asm/rules/start.md" },
+  { name: "asm-stop", rule: ".asm/rules/stop.md" },
+  { name: "asm-logs", rule: ".asm/rules/logs.md" },
+];
 
 function walkFiles(dir) {
   const results = [];
@@ -121,54 +124,48 @@ function assertNoDuplicateJsonKeys(jsonText) {
   parseValue();
 }
 
-test("asm-init distribution directory is 100% pure Markdown with exact layout", () => {
+test("skills distribution directory is 100% pure Markdown with 6 installable skill folders", () => {
   const expected = [
-    "SKILL.md",
-    "templates/_asm-core/core.md",
-    ...ACTION_SKILLS.map((name) => `templates/${name}/SKILL.md`),
+    "asm-init/SKILL.md",
+    "asm-init/references/core.md",
+    ...ACTION_SKILLS.map((s) => `${s.name}/SKILL.md`),
   ].sort();
 
-  const actual = walkFiles(distDir)
-    .map((f) => path.relative(distDir, f).replace(/\\/g, "/"))
+  const actual = walkFiles(skillsDir)
+    .map((f) => path.relative(skillsDir, f).replace(/\\/g, "/"))
     .sort();
 
   assert.deepEqual(actual, expected);
-  assert.ok(!fs.existsSync(path.join(coreDir, "SKILL.md")), "_asm-core must not contain SKILL.md");
 });
 
 test("all 6 SKILL.md files have valid frontmatter matching directory names", () => {
-  const initFm = parseFrontmatter(fs.readFileSync(initSkillPath, "utf8"), "asm-init/SKILL.md");
+  const initFm = parseFrontmatter(fs.readFileSync(initSkillPath, "utf8"), "skills/asm-init/SKILL.md");
   assert.equal(initFm.name, "asm-init");
   assert.ok(initFm.description && initFm.description.length > 10);
 
-  for (const name of ACTION_SKILLS) {
-    const filePath = path.join(distDir, "templates", name, "SKILL.md");
+  for (const { name } of ACTION_SKILLS) {
+    const filePath = path.join(skillsDir, name, "SKILL.md");
     const fm = parseFrontmatter(fs.readFileSync(filePath, "utf8"), filePath);
     assert.equal(fm.name, name);
     assert.ok(fm.description && fm.description.length > 10);
   }
 });
 
-test("templates have v2.0 markers, team-notes separator, core references, and slim line counts", () => {
+test("core.md and 5 action skills reference .asm/services.json, .asm/rules/*, and stay slim", () => {
   const coreText = fs.readFileSync(coreDocPath, "utf8").replace(/\r\n/g, "\n");
-  assert.ok(coreText.includes(TEMPLATE_VERSION_MARKER), "core.md missing v2.0 version marker");
-  assert.ok(coreText.includes("aliases"), "core.md must document aliases matching");
-  assert.ok(coreText.includes("description"), "core.md must document description matching");
+  assert.ok(coreText.includes(".asm/services.json"));
+  assert.ok(coreText.includes("aliases"));
+  assert.ok(coreText.includes("VM_PARAMETERS"));
 
-  const initText = fs.readFileSync(initSkillPath, "utf8").replace(/\r\n/g, "\n");
-  assert.ok(initText.includes(TEMPLATE_VERSION_MARKER));
-  assert.ok(initText.includes(TEAM_NOTES_SEPARATOR));
-
-  for (const name of ACTION_SKILLS) {
-    const filePath = path.join(distDir, "templates", name, "SKILL.md");
+  for (const { name, rule } of ACTION_SKILLS) {
+    const filePath = path.join(skillsDir, name, "SKILL.md");
     const content = fs.readFileSync(filePath, "utf8").replace(/\r\n/g, "\n");
     const lines = content.trimEnd().split("\n").length;
 
-    assert.ok(content.includes(TEMPLATE_VERSION_MARKER), `${name} missing v2.0 marker`);
-    assert.ok(content.includes(TEAM_NOTES_SEPARATOR), `${name} missing team-notes separator`);
-    assert.ok(content.includes("../_asm-core/services.json"), `${name} must reference ../_asm-core/services.json`);
-    assert.ok(content.includes("../_asm-core/core.md"), `${name} must reference ../_asm-core/core.md`);
-    assert.ok(lines >= 15 && lines <= 28, `${name}/SKILL.md has ${lines} lines, expected 15..28`);
+    assert.ok(content.includes(".asm/services.json"), `${name} must reference .asm/services.json`);
+    assert.ok(content.includes(rule), `${name} must reference ${rule}`);
+    assert.ok(content.includes("../asm-init/references/core.md"), `${name} must reference ../asm-init/references/core.md`);
+    assert.ok(lines >= 14 && lines <= 26, `${name}/SKILL.md has ${lines} lines, expected 14..26`);
   }
 });
 
@@ -177,7 +174,7 @@ test("all relative Markdown links resolve to existing repository targets", () =>
     readmePath,
     initSkillPath,
     coreDocPath,
-    ...ACTION_SKILLS.map((name) => path.join(distDir, "templates", name, "SKILL.md")),
+    ...ACTION_SKILLS.map((s) => path.join(skillsDir, s.name, "SKILL.md")),
   ];
   const linkRe = /\[[^\]]+\]\(([^)]+)\)/g;
 
