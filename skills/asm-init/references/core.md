@@ -16,8 +16,8 @@
   - `modulePath`: 工作树相对 `/` 路径（根模块写 `.`，禁止 `..` 与 `\`）
   - `description`（可选）：简短中文或英文业务说明（供识别与展示）
   - `aliases`（可选）：口语别名字符串数组（非空、去重，如 `["企业端", "商户后台"]`）
-  - `entry`: `boot-module`（`buildFile` + 可选 `mainClass`）、`idea-run`（共享 XML `file` + `name`）或 `package-script`（非空 `script`）
-  - `jvmArgs`（仅 Java 可选）：字符串数组，保留顺序与引号，不含秘密。`idea-run` 服务的源参数实时来自共享 XML，不重复抄入 `services.json`，`jvmArgs` 仅用于额外追加。
+  - `entry`: `boot-module`（`buildFile` + 可选 `mainClass`）、`idea-run`（IDEA XML 路径 `file` + 配置名 `name`，支持 `.run/*.xml`、`.idea/runConfigurations/*.xml` 及本机 `.idea/workspace.xml`）或 `package-script`（非空 `script`）
+  - `jvmArgs`（仅 Java 可选）：字符串数组，保留顺序与引号，不含秘密。`idea-run` 服务的源参数实时来自对应 IDEA XML，不重复抄入 `services.json`，`jvmArgs` 仅用于额外追加。
 
 ## 2. 目标服务匹配优先级（绝不瞎猜）
 
@@ -32,7 +32,7 @@
 
 只核验当前动作所需工具，解析顺序：**服务 `runtime` → 项目 `runtimeDefaults` → 原生发现**（`buildJava` 缺省时复用兼容 `java` 或独立发现）。显式绑定与项目约束冲突时请用户确认，不静默改选，不自动下载工具或切换全局版本。
 
-当 `entry.kind` 为 `idea-run` 时，启动或查环境**必须实时读取** `entry.file`（`.run/*.run.xml` 或 `.idea/runConfigurations/*.xml`）中同名配置的以下字段：`ACTIVE_PROFILES`（转为 `-Dspring.profiles.active=...`）、`VM_PARAMETERS`、`PROGRAM_PARAMETERS`、`WORKING_DIRECTORY`、`envs` 及 `ALTERNATIVE_JRE_PATH`（启用时）。
+当 `entry.kind` 为 `idea-run` 时，启动或查环境**必须实时读取** `entry.file`（支持 `.run/*.xml`、`.idea/runConfigurations/*.xml` 与 `.idea/workspace.xml` 的 `RunManager`）中同名配置的以下字段：`ACTIVE_PROFILES`（转为 `-Dspring.profiles.active=...`）、`VM_PARAMETERS`、`PROGRAM_PARAMETERS`、`WORKING_DIRECTORY`、`envs` 及 `ALTERNATIVE_JRE_PATH`（启用时）。若换机后 `.idea/workspace.xml` 缺失该配置，自动回退按 `modulePath` 的 Boot JAR 启动并明确提示缺失原 IDEA 参数。
 
 ## 4. 项目级按动作定制（`_asm-core/rules/<action>.md`）
 

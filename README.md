@@ -45,7 +45,7 @@ npx skills add https://github.com/FORyc/app-services-manager-skills/tree/kettu/s
 ```
 
 - **精准服务识别**：每个服务可在 [examples/services.example.json](examples/services.example.json) 中配置 `description` 与 `aliases`（如 `"aliases": ["企业端", "商户后台"]`），匹配优先级为 `服务键 → aliases / modulePath → description`；多候选列出清单不瞎猜，全量刷新原样保留手工备注。
-- **IDEA 配置实时读取**：`idea-run` 服务启动与查环境时实时读取 `.run/*.run.xml` 中的 `ACTIVE_PROFILES`、`VM_PARAMETERS`、`PROGRAM_PARAMETERS`、`WORKING_DIRECTORY`、`envs`；仅存于私有 `.idea/workspace.xml` 时初始化会明确提醒。
+- **IDEA 配置实时读取**：`idea-run` 服务启动与查环境时实时读取 `.run/*.run.xml` 中的 `ACTIVE_PROFILES`、`VM_PARAMETERS`、`PROGRAM_PARAMETERS`、`WORKING_DIRECTORY`、`envs`；同时兼容 `.run/*.xml`、`.idea/runConfigurations/*.xml` 与本机 `.idea/workspace.xml`（共享配置优先，只存引用不落盘敏感值；换机缺失时自动回退并提示）。
 - **本机运行态隔离**：`<serviceId>.state.json` 与 `<serviceId>.log` 统一写入本机缓存目录（POSIX `~/.cache/asm-skills/<hash>/`，Windows `%LOCALAPPDATA%\asm-skills\<hash>\`），绝不污染 Git 工作区。
 
 ## 日常使用速查（命令式 / 自然语言均支持）
