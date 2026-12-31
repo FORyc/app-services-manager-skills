@@ -1,9 +1,9 @@
 # ASM Skills
 
-用命令式入口或自然语言管理 Spring Boot 与 Node.js 服务的全生命周期（初始化、状态与就绪查询、编译构建、启停、日志排障）。采用 **「6 个用户级全局 Skill + 业务仓 `.asm/` 纯数据与按动作定制」** 架构，**100% 纯 Markdown 分发、纯 Java 项目零 Node.js 依赖**。
+用命令式入口或自然语言管理 Spring Boot 与 Node.js 服务的全生命周期（初始化、状态与就绪查询、编译构建、启停、日志排障）。采用 **「6 个用户级全局 Skill + 业务仓沿用 `_asm-core/` 纯数据与按动作定制」** 架构，**100% 纯 Markdown 分发、纯 Java 项目零 Node.js 依赖**。
 
-> **为什么 6 个 Skill 全装在用户级？**  
-> Codex CLI 与 Claude Code 仅在会话启动时扫描加载 Skill 菜单。全量装在用户级后，在新项目里跑完 `/asm-init`（或 `$asm-init`）的**下一秒**，当前会话即可直接调用 `/asm-status`、`/asm-start`、`/asm-logs`，**无需重开会话**；同时升级 Skill 只需更新一次用户目录，且 Codex 与 Claude Code 共享同一份 `.asm/services.json`。
+> **为什么 6 个 Skill 全装在用户级？**
+> Codex CLI 与 Claude Code 仅在会话启动时扫描加载 Skill 菜单。全量装在用户级后，在新项目里跑完 `/asm-init`（或 `$asm-init`）的**下一秒**，当前会话即可直接调用 `/asm-status`、`/asm-start`、`/asm-logs`，**无需重开会话**；同时业务仓沿用 `.agents/skills/_asm-core/`（或 `.claude/skills/_asm-core/`），不在仓库根目录新增额外隐藏目录。
 
 ## 安装（一次装全 6 个入口）
 
@@ -29,14 +29,14 @@ npx skills add https://github.com/FORyc/app-services-manager-skills/tree/kettu/s
 - **Codex CLI**：`~/.agents/skills/`（Windows：`C:\Users\Admin\.agents\skills\`）
 - **Claude Code**：`~/.claude/skills/`（Windows：`C:\Users\Admin\.claude\skills\`）
 
-## 业务项目内目录结构（极其干净，可提交 Git 共享）
+## 业务项目内目录结构（沿用 `_asm-core/`，不新增根顶层目录）
 
-在业务项目内运行 `/asm-init`（Codex 为 `$asm-init`），项目根目录仅生成数据与可选定制文件：
+在业务项目内运行 `/asm-init`（Codex 为 `$asm-init`），仅保留 `_asm-core/`（不含 `SKILL.md`，不占菜单；6 个全局 Skill 按 `.agents/skills/_asm-core/` → `.claude/skills/_asm-core/` 顺序自动查找）：
 
 ```text
-<project-root>/.asm/
-├── services.json          # 全项目唯一服务清单（参考 examples/services.example.json）
-└── rules/                 # 可选：按动作独立定制团队规则，随 Git 共享
+.agents/skills/_asm-core/   # Claude Code 为 .claude/skills/_asm-core/
+├── services.json           # 全项目唯一服务清单（参考 examples/services.example.json）
+└── rules/                  # 可选：按动作独立定制团队规则，随 Git 共享
     ├── status.md
     ├── build.md
     ├── start.md

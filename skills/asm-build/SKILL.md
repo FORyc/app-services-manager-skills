@@ -5,7 +5,7 @@ description: 调用项目原生 Maven、Gradle 或 Node 包管理器编译构建
 
 # 编译构建服务（asm-build）
 
-读取当前工作树下的 `.asm/services.json`（不存在则提示先执行 `/asm-init` 或 `$asm-init`），遵循 [../asm-init/references/core.md](../asm-init/references/core.md)；若存在 `.asm/rules/build.md` 则一并遵循。
+按 [../asm-init/references/core.md](../asm-init/references/core.md) 定位并读取当前工作树的 `_asm-core/services.json`（不存在则提示先执行 `/asm-init` 或 `$asm-init`）；若存在 `_asm-core/rules/build.md` 则一并遵循。
 
 支持命令式与自然语言：`/asm-build <target...>`、“编译 api”、“构建企业端和前端”。至少指定一个目标。
 

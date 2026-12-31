@@ -5,13 +5,13 @@ description: 启动或重启指定的 Spring Boot 或 Node.js 服务，支持 id
 
 # 启动或重启服务（asm-start）
 
-读取当前工作树下的 `.asm/services.json`（不存在则提示先执行 `/asm-init` 或 `$asm-init`），遵循 [../asm-init/references/core.md](../asm-init/references/core.md)；若存在 `.asm/rules/start.md` 则一并遵循。
+按 [../asm-init/references/core.md](../asm-init/references/core.md) 定位并读取当前工作树的 `_asm-core/services.json`（不存在则提示先执行 `/asm-init` 或 `$asm-init`）；若存在 `_asm-core/rules/start.md` 则一并遵循。
 
 支持命令式与自然语言：`/asm-start <target...>`、`/asm-start <node-target> <script>`（一次性脚本覆盖）、`/asm-start restart <target>`、“启动企业端”。
 
 ## 执行步骤
 1. 按公共匹配优先级解析目标，并按跨会话归属核验检查是否已在运行：普通启动若已存活直接返回 `already_running`；`restart` 先按安全停止规则优雅停止受管进程树再启动。
 2. **Spring Boot**：从模块产物目录（`target/` 或 `build/libs/`）匹配唯一可执行 Boot JAR。若 `entry.kind` 为 `idea-run`，须实时读取 `entry.file` 中的 `ACTIVE_PROFILES`（转 `-Dspring.profiles.active=...`）、`VM_PARAMETERS`、`PROGRAM_PARAMETERS`、`WORKING_DIRECTORY` 与 `envs`。使用选定 `java` 依次传入源 VM 参数、`jvmArgs`、`-jar <JAR>` 与应用参数；拒绝覆盖入口的 `-jar`/`-m`/`--module`/`--source`。
-3. **Node**：在包目录用核验后的包管理器执行 `run <script>`（支持本次一次性覆盖，不改写 `.asm/services.json`）。
+3. **Node**：在包目录用核验后的包管理器执行 `run <script>`（支持本次一次性覆盖，不改写 `_asm-core/services.json`）。
 4. 将 `stdout`/`stderr` 重定向到本机状态目录下的 `<serviceId>.log`，写入 `<serviceId>.state.json`（含 `worktree`/`serviceId`/`pid`/`startedAt`/`cmdFingerprint`/`logFile`）。
 5. 确认短时存活后报告 `started` 与 `logFile`（注：`running` 不等于业务就绪）；若短时退出则自动拉取日志末尾脱敏错误行报告失败原因。

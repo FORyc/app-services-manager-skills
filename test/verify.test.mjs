@@ -12,11 +12,11 @@ const readmePath = path.join(repoRoot, "README.md");
 const examplePath = path.join(repoRoot, "examples", "services.example.json");
 
 const ACTION_SKILLS = [
-  { name: "asm-status", rule: ".asm/rules/status.md" },
-  { name: "asm-build", rule: ".asm/rules/build.md" },
-  { name: "asm-start", rule: ".asm/rules/start.md" },
-  { name: "asm-stop", rule: ".asm/rules/stop.md" },
-  { name: "asm-logs", rule: ".asm/rules/logs.md" },
+  { name: "asm-status", rule: "_asm-core/rules/status.md" },
+  { name: "asm-build", rule: "_asm-core/rules/build.md" },
+  { name: "asm-start", rule: "_asm-core/rules/start.md" },
+  { name: "asm-stop", rule: "_asm-core/rules/stop.md" },
+  { name: "asm-logs", rule: "_asm-core/rules/logs.md" },
 ];
 
 function walkFiles(dir) {
@@ -151,9 +151,10 @@ test("all 6 SKILL.md files have valid frontmatter matching directory names", () 
   }
 });
 
-test("core.md and 5 action skills reference .asm/services.json, .asm/rules/*, and stay slim", () => {
+test("core.md and 5 action skills reuse _asm-core/services.json, _asm-core/rules/*, and stay slim", () => {
   const coreText = fs.readFileSync(coreDocPath, "utf8").replace(/\r\n/g, "\n");
-  assert.ok(coreText.includes(".asm/services.json"));
+  assert.ok(coreText.includes("_asm-core/services.json"));
+  assert.ok(coreText.includes(".agents/skills/_asm-core/"));
   assert.ok(coreText.includes("aliases"));
   assert.ok(coreText.includes("VM_PARAMETERS"));
 
@@ -162,7 +163,7 @@ test("core.md and 5 action skills reference .asm/services.json, .asm/rules/*, an
     const content = fs.readFileSync(filePath, "utf8").replace(/\r\n/g, "\n");
     const lines = content.trimEnd().split("\n").length;
 
-    assert.ok(content.includes(".asm/services.json"), `${name} must reference .asm/services.json`);
+    assert.ok(content.includes("_asm-core/services.json"), `${name} must reference _asm-core/services.json`);
     assert.ok(content.includes(rule), `${name} must reference ${rule}`);
     assert.ok(content.includes("../asm-init/references/core.md"), `${name} must reference ../asm-init/references/core.md`);
     assert.ok(lines >= 14 && lines <= 26, `${name}/SKILL.md has ${lines} lines, expected 14..26`);

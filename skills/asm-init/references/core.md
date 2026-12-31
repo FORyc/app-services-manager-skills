@@ -1,8 +1,12 @@
 # ASM Core 公共规则底座
 
-本文件由用户级 6 个 `asm-*` Skill 共享引用。业务项目只维护一份宿主无关的 `<worktree>/.asm/services.json` 作为唯一事实源，并可按需在 `<worktree>/.asm/rules/<action>.md` 补充按动作生效的团队定制规则（随 Git 共享）。
+本文件由用户级 6 个 `asm-*` Skill 共享引用。业务项目沿用 `_asm-core/services.json` 作为唯一事实源（不新增仓库根顶层目录），按以下顺序定位工作树内的 `_asm-core/`：
+1. `.agents/skills/_asm-core/`
+2. `.claude/skills/_asm-core/`
 
-## 1. `.asm/services.json` v1 结构
+该目录不放 `SKILL.md`（不占斜杠菜单），可按需在 `_asm-core/rules/<action>.md` 补充按动作生效的团队定制规则（随 Git 共享）。
+
+## 1. `_asm-core/services.json` v1 结构
 
 合法 JSON（UTF-8 无 BOM、2 空格缩进、无重复键与未知字段）：
 - `schemaVersion`: 数字 `1`。
@@ -30,9 +34,9 @@
 
 当 `entry.kind` 为 `idea-run` 时，启动或查环境**必须实时读取** `entry.file`（`.run/*.run.xml` 或 `.idea/runConfigurations/*.xml`）中同名配置的以下字段：`ACTIVE_PROFILES`（转为 `-Dspring.profiles.active=...`）、`VM_PARAMETERS`、`PROGRAM_PARAMETERS`、`WORKING_DIRECTORY`、`envs` 及 `ALTERNATIVE_JRE_PATH`（启用时）。
 
-## 4. 项目级按动作定制（`.asm/rules/<action>.md`）
+## 4. 项目级按动作定制（`_asm-core/rules/<action>.md`）
 
-各功能 Skill（`status` / `build` / `start` / `stop` / `logs`）执行前，若 `<worktree>/.asm/rules/<action>.md` 存在，先读取并遵循其中的项目团队补充规则（如启动前依赖检查、构建跳过单测、额外日志脱敏字段等），但不得违反本底座的防误杀与脱敏红线。
+各功能 Skill（`status` / `build` / `start` / `stop` / `logs`）执行前，若对应 `_asm-core/rules/<action>.md` 存在，先读取并遵循其中的项目团队补充规则（如启动前依赖检查、构建跳过单测、额外日志脱敏字段等），但不得违反本底座的防误杀与脱敏红线。
 
 ## 5. 本机状态目录与跨会话归属核验
 

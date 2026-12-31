@@ -5,7 +5,7 @@ description: 严格只读：列出项目服务清单、查询运行/就绪状态
 
 # 查看服务清单、状态与环境（asm-status）
 
-读取当前工作树下的 `.asm/services.json`（不存在则提示先执行 `/asm-init` 或 `$asm-init`），遵循 [../asm-init/references/core.md](../asm-init/references/core.md)；若存在 `.asm/rules/status.md` 则一并遵循。本入口**严格只读**，不修改清单、不启停或构建任何服务。
+按 [../asm-init/references/core.md](../asm-init/references/core.md) 定位并读取当前工作树的 `_asm-core/services.json`（不存在则提示先执行 `/asm-init` 或 `$asm-init`）；若存在 `_asm-core/rules/status.md` 则一并遵循。本入口**严格只读**，不修改清单、不启停或构建任何服务。
 
 支持命令式与自然语言：`/asm-status`（列出全部服务与状态）、`/asm-status <target>`（查单服务状态与就绪）、`/asm-status env <target>`（查工具路径与参数）。
 

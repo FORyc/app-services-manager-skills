@@ -5,7 +5,7 @@ description: 严格只读：查看指定服务的本机运行日志、自动提�
 
 # 查看日志与启动排障（asm-logs）
 
-读取当前工作树下的 `.asm/services.json`（不存在则提示先执行 `/asm-init` 或 `$asm-init`），遵循 [../asm-init/references/core.md](../asm-init/references/core.md)；若存在 `.asm/rules/logs.md` 则一并遵循。本入口**严格只读**，不启停服务、不修改配置。
+按 [../asm-init/references/core.md](../asm-init/references/core.md) 定位并读取当前工作树的 `_asm-core/services.json`（不存在则提示先执行 `/asm-init` 或 `$asm-init`）；若存在 `_asm-core/rules/logs.md` 则一并遵循。本入口**严格只读**，不启停服务、不修改配置。
 
 支持命令式与自然语言：`/asm-logs <target> [lines]`、`/asm-logs error <target>`、“查看 api 最近 200 行日志”、“排查企业端启动失败原因”。
 
