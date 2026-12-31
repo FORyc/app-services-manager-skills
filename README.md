@@ -20,7 +20,7 @@ npx skills add ./skills -g -a claude-code
 也可直接从 GitHub 远程安装：
 
 ```bash
-npx skills add https://github.com/FORyc/app-services-manager-skills/tree/kettu/skill-markdown/skills -g -a codex
+npx skills add https://github.com/FORyc/app-services-manager-skills/tree/main/skills -g -a codex
 ```
 
 ### 方式二：纯手动复制（无 Node.js 环境）
@@ -46,6 +46,7 @@ npx skills add https://github.com/FORyc/app-services-manager-skills/tree/kettu/s
 
 - **精准服务识别**：每个服务可在 [examples/services.example.json](examples/services.example.json) 中配置 `description` 与 `aliases`（如 `"aliases": ["企业端", "商户后台"]`），匹配优先级为 `服务键 → aliases / modulePath → description`；多候选列出清单不瞎猜，全量刷新原样保留手工备注。
 - **IDEA 配置实时读取**：`idea-run` 服务启动与查环境时实时读取 `.run/*.run.xml` 中的 `ACTIVE_PROFILES`、`VM_PARAMETERS`、`PROGRAM_PARAMETERS`、`WORKING_DIRECTORY`、`envs`；同时兼容 `.run/*.xml`、`.idea/runConfigurations/*.xml` 与本机 `.idea/workspace.xml`（共享配置优先，只存引用不落盘敏感值；换机缺失时自动回退并提示）。
+- **双启动模式（JAR / Classpath Manifest）**：普通 Spring Boot 走可执行 Boot JAR；检测到 Pandora Boot / HSF 等需容器启动的 Java 项目时自动切换 `classpath` 直启主类模式，按 Maven `runtime` DFS 依赖树保序并自动清洗测试包与 SLF4J/log4j 冲突，通过 72 字节 RFC 折行 Manifest JAR 避开 Windows 命令行超长限制。
 - **本机运行态隔离**：`<serviceId>.state.json` 与 `<serviceId>.log` 统一写入本机缓存目录（POSIX `~/.cache/asm-skills/<hash>/`，Windows `%LOCALAPPDATA%\asm-skills\<hash>\`），绝不污染 Git 工作区。
 
 ## 日常使用速查（命令式 / 自然语言均支持）
