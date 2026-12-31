@@ -18,7 +18,7 @@
   - `aliases`（可选）：口语别名字符串数组（非空、去重，如 `["企业端", "商户后台"]`）
   - `entry`: `boot-module`（`buildFile` + 可选 `mainClass`）、`idea-run`（IDEA XML 路径 `file` + 配置名 `name`，支持 `.run/*.xml`、`.idea/runConfigurations/*.xml` 及本机 `.idea/workspace.xml`）或 `package-script`（非空 `script`）
   - `jvmArgs`（仅 Java 可选）：字符串数组，保留顺序与引号，不含秘密。`idea-run` 服务的源参数实时来自对应 IDEA XML，不重复抄入 `services.json`，`jvmArgs` 仅用于额外追加。
-  - `launchMode`（仅 Java 可选）：`"jar"` 或 `"classpath"`，省略时自动判断（普通 Spring Boot 走 `"jar"`；检测到 Pandora Boot / HSF 依赖或 Fat JAR 缺 `*.sar` 时自动走 `"classpath"`）。
+  - `launchMode`（仅 Java 可选）：`"jar"` 或 `"classpath"`，省略时自动判断（普通 Spring Boot 走 `"jar"`；检测到 Pandora Boot / HSF 依赖或 Fat JAR 缺 `*.sar` 时自动走 `"classpath"`，按 Maven `runtime` DFS 树保序 + 清洗测试/SLF4J 冲突依赖 + 72 字节折行 Manifest JAR 启动）。
 
 ## 2. 目标服务匹配优先级（绝不瞎猜）
 
