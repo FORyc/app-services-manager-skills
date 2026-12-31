@@ -18,6 +18,7 @@
   - `aliases`（可选）：口语别名字符串数组（非空、去重，如 `["企业端", "商户后台"]`）
   - `entry`: `boot-module`（`buildFile` + 可选 `mainClass`）、`idea-run`（IDEA XML 路径 `file` + 配置名 `name`，支持 `.run/*.xml`、`.idea/runConfigurations/*.xml` 及本机 `.idea/workspace.xml`）或 `package-script`（非空 `script`）
   - `jvmArgs`（仅 Java 可选）：字符串数组，保留顺序与引号，不含秘密。`idea-run` 服务的源参数实时来自对应 IDEA XML，不重复抄入 `services.json`，`jvmArgs` 仅用于额外追加。
+  - `launchMode`（仅 Java 可选）：`"jar"` 或 `"classpath"`，省略时自动判断（普通 Spring Boot 走 `"jar"`；检测到 Pandora Boot / HSF 依赖或 Fat JAR 缺 `*.sar` 时自动走 `"classpath"`）。
 
 ## 2. 目标服务匹配优先级（绝不瞎猜）
 
@@ -36,11 +37,11 @@
 
 ## 4. 项目级按动作定制（`_asm-core/rules/<action>.md`）
 
-各功能 Skill（`status` / `build` / `start` / `stop` / `logs`）执行前，若对应 `_asm-core/rules/<action>.md` 存在，先读取并遵循其中的项目团队补充规则（如启动前依赖检查、构建跳过单测、额外日志脱敏字段等），但不得违反本底座的防误杀与脱敏红线。
+各功能 Skill（`status` / `build` / `start` / `stop` / `logs`）执行前，若对应 `_asm-core/rules/<action>.md` 存在，先读取并遵循其中的项目团队补充规则（如启动前依赖检查、构建跳过单测、额外日志脱敏字段、强制 classpath 启动等），但不得违反本底座的防误杀与脱敏红线。
 
 ## 5. 本机状态目录与跨会话归属核验
 
-本机运行态与日志**严禁写入 Git 工作区**，统一按工作树真实路径哈希隔离存放：
+本机运行态、日志与临时 classpath manifest JAR **严禁写入 Git 工作区**，统一按工作树真实路径哈希隔离存放：
 - **POSIX**：`~/.cache/asm-skills/<worktree-hash>/`
 - **Windows**：`%LOCALAPPDATA%\asm-skills\<worktree-hash>\`
 

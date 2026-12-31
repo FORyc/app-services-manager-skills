@@ -1,6 +1,6 @@
 ---
 name: asm-start
-description: 启动或重启指定的 Spring Boot 或 Node.js 服务，支持 idea-run 实时读 XML、Node 一次性脚本覆盖与本机日志落盘。
+description: 启动或重启指定的 Spring Boot 或 Node.js 服务，支持 idea-run 实时读 XML、JAR/classpath 双启动模式、Node 一次性脚本覆盖与本机日志落盘。
 ---
 
 # 启动或重启服务（asm-start）
@@ -11,7 +11,9 @@ description: 启动或重启指定的 Spring Boot 或 Node.js 服务，支持 id
 
 ## 执行步骤
 1. 按公共匹配优先级解析目标，并按跨会话归属核验检查是否已在运行：普通启动若已存活直接返回 `already_running`；`restart` 先按安全停止规则优雅停止受管进程树再启动。
-2. **Spring Boot**：从模块产物目录（`target/` 或 `build/libs/`）匹配唯一可执行 Boot JAR。若 `entry.kind` 为 `idea-run`，须实时读取 `entry.file` 中的 `ACTIVE_PROFILES`（转 `-Dspring.profiles.active=...`）、`VM_PARAMETERS`、`PROGRAM_PARAMETERS`、`WORKING_DIRECTORY` 与 `envs`。使用选定 `java` 依次传入源 VM 参数、`jvmArgs`、`-jar <JAR>` 与应用参数；拒绝覆盖入口的 `-jar`/`-m`/`--module`/`--source`。
+2. **Spring Boot**：若 `entry.kind` 为 `idea-run`，须实时读取 `entry.file` 中的 `ACTIVE_PROFILES`（转 `-Dspring.profiles.active=...`）、`VM_PARAMETERS`、`PROGRAM_PARAMETERS`、`WORKING_DIRECTORY` 与 `envs`。按 `launchMode` 选择启动方式：
+   - **普通模式（`jar`）**：从 `target/` 或 `build/libs/` 匹配唯一可执行 Boot JAR，使用选定 `java` 依次传入源 VM 参数、`jvmArgs`、`-jar <JAR>` 与应用参数；拒绝覆盖入口的 `-jar`/`-m`/`--module`/`--source`。
+   - **Classpath 直启模式（`classpath`）**：当声明 `"launchMode": "classpath"`、检测到 Pandora Boot/HSF 依赖或 Fat JAR 报缺 `*.sar` 时，与 IDEA `MANIFEST` 模式一致，在本机状态目录生成临时 classpath manifest JAR，以 `java <VM 参数> <jvmArgs> -cp <manifest.jar> <mainClass> <应用参数>` 直启主类（避开 Windows 命令行超长限制）。
 3. **Node**：在包目录用核验后的包管理器执行 `run <script>`（支持本次一次性覆盖，不改写 `_asm-core/services.json`）。
 4. 将 `stdout`/`stderr` 重定向到本机状态目录下的 `<serviceId>.log`，写入 `<serviceId>.state.json`（含 `worktree`/`serviceId`/`pid`/`startedAt`/`cmdFingerprint`/`logFile`）。
 5. 确认短时存活后报告 `started` 与 `logFile`（注：`running` 不等于业务就绪）；若短时退出则自动拉取日志末尾脱敏错误行报告失败原因。
