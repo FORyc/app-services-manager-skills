@@ -13,6 +13,6 @@ description: 严格只读：列出项目服务清单、查询运行/就绪状态
 ## 执行步骤
 1. 无目标时列出全部服务键、`type`、`modulePath`、`description`、`aliases` 及跨会话核验后的状态（`running` / `not_running` / `unknown`）。
 2. 指定目标时按公共匹配优先级解析；报告进程状态、PID 与日志路径。用户询问“是否就绪”时，按需探测端口监听（`port_listening`）或健康端点（`ready`）并注明依据。
-3. 请求 `env` 或查看参数时，核验有效工具路径、来源（服务覆盖 / 项目默认 / 原生发现）及下次启动参数；仅在用户明确要求查“运行中实际参数”且归属已核实时定向查询（Java 用同 JDK 的 `jcmd <pid> VM.command_line`，Node 查实际业务子进程），输出前强制脱敏。
+3. 请求 `env` 或查看参数时，核验有效工具路径、来源（服务覆盖 / 项目默认 / 原生发现）及下次启动参数：对 `idea-run` 服务显式标明参数实时来自 `entry.file`（展示脱敏后的 `ACTIVE_PROFILES`、`VM_PARAMETERS` 与额外 `jvmArgs`）；仅在用户明确要求查“运行中实际参数”且归属已核实时定向查询（Java 用同 JDK 的 `jcmd <pid> VM.command_line`，Node 查实际业务子进程），输出前强制脱敏。
 
 <!-- === 团队说明（刷新时保留此行及以下内容）=== -->

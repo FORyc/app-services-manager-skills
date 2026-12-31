@@ -14,7 +14,7 @@
   - `description`（可选）：简短中文或英文业务说明（供识别与展示）
   - `aliases`（可选）：口语别名字符串数组（非空、去重，如 `["企业端", "商户后台"]`）
   - `entry`: `boot-module`（`buildFile` + 可选 `mainClass`）、`idea-run`（共享 XML `file` + `name`）或 `package-script`（非空 `script`）
-  - `jvmArgs`（仅 Java 可选）：字符串数组，保留顺序与引号，不含秘密。
+  - `jvmArgs`（仅 Java 可选）：字符串数组，保留顺序与引号，不含秘密。`idea-run` 服务的源参数实时来自共享 XML，不重复抄入 `services.json`，`jvmArgs` 仅用于额外追加。
 
 ## 2. 目标服务匹配优先级（绝不瞎猜）
 
@@ -25,9 +25,11 @@
 
 唯一命中时直接执行；命中多个候选时，必须列出各候选的「**服务键 + `modulePath` + `description`**」请用户确认，禁止静默猜选。支持多目标批量操作（按首次出现顺序去重，单项失败继续其余项并逐项报告）。
 
-## 3. 工具解析顺序
+## 3. 工具解析与 `idea-run` 参数读取
 
 只核验当前动作所需工具，解析顺序：**服务 `runtime` → 项目 `runtimeDefaults` → 原生发现**（`buildJava` 缺省时复用兼容 `java` 或独立发现）。显式绑定与项目约束冲突时请用户确认，不静默改选，不自动下载工具或切换全局版本。
+
+当 `entry.kind` 为 `idea-run` 时，启动或查环境**必须实时读取** `entry.file`（`.run/*.run.xml` 或 `.idea/runConfigurations/*.xml`）中同名配置的以下字段：`ACTIVE_PROFILES`（转为 `-Dspring.profiles.active=...`）、`VM_PARAMETERS`、`PROGRAM_PARAMETERS`、`WORKING_DIRECTORY`、`envs` 及 `ALTERNATIVE_JRE_PATH`（启用时）。
 
 ## 4. 本机状态目录与跨会话归属核验
 
