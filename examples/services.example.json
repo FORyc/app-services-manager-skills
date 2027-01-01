@@ -10,6 +10,7 @@
   "services": {
     "pino-ent-svc": {
       "type": "spring-boot",
+      "launchMode": "jar",
       "modulePath": "services/pino-enterprise",
       "description": "企业端与商户管理后台接口",
       "aliases": [
@@ -17,6 +18,8 @@
         "enterprise",
         "商户后台"
       ],
+      "port": 18081,
+      "healthPath": "/actuator/health",
       "entry": {
         "kind": "boot-module",
         "buildFile": "pom.xml",
@@ -30,12 +33,15 @@
     },
     "legacy": {
       "type": "spring-boot",
+      "launchMode": "classpath",
       "modulePath": "apps/legacy",
-      "description": "历史订单兼容服务（JDK 8）",
+      "description": "历史订单兼容服务（JDK 8 / Pandora Boot）",
       "aliases": [
         "老订单",
         "legacy-order"
       ],
+      "port": 18082,
+      "readyPattern": "Service\\(pandora boot\\) startup in",
       "entry": {
         "kind": "idea-run",
         "file": ".run/legacy.run.xml",
@@ -57,6 +63,7 @@
         "web",
         "管理端"
       ],
+      "port": 5173,
       "entry": {
         "kind": "package-script",
         "script": "dev:local"
